@@ -1,0 +1,78 @@
+{
+  "space": {
+    "$type": "dimension",
+    "0": { "$value": "0px", "$description": "零间距" },
+    "1": { "$value": "4px", "$description": "微调间隙（图标与标签内距）" },
+    "1-5": { "$value": "6px", "$description": "紧凑胶囊与控件微间距" },
+    "2": { "$value": "8px", "$description": "基础步长 1x（紧凑元素内部间距）" },
+    "2-5": { "$value": "10px", "$description": "卡片内次级间隙" },
+    "3": { "$value": "12px", "$description": "控件内边距（按钮/输入框）" },
+    "4": { "$value": "16px", "$description": "基础步长 2x（常规组件内边距与栅格间距）" },
+    "5": { "$value": "20px", "$description": "卡片标准内边距" },
+    "6": { "$value": "24px", "$description": "区块间距与外部留白" },
+    "8": { "$value": "32px", "$description": "页面主分区间距" },
+    "12": { "$value": "48px", "$description": "大留白间距" }
+  },
+  "font": {
+    "family": {
+      "$type": "string",
+      "sans": { "$value": "\"Geist\", -apple-system, \"BlinkMacSystemFont\", \"SF Pro Text\", \"PingFang SC\", \"Hiragino Sans GB\", \"Noto Sans SC\", system-ui, sans-serif" },
+      "mono": { "$value": "\"Geist Mono\", ui-monospace, \"SFMono-Regular\", \"SF Mono\", \"Menlo\", \"Consolas\", monospace" }
+    },
+    "size": {
+      "$type": "dimension",
+      "xs": { "$value": "12px", "$description": "辅助标签/元信息（全局最低底线 12px）" },
+      "meta": { "$value": "13px", "$description": "次要说明/注释/表格辅助列" },
+      "sm": { "$value": "14px", "$description": "后台正文/表格/表单/按钮标准字号" },
+      "base": { "$value": "16px", "$description": "移动端输入框防缩放底线与卡片标题" },
+      "lg": { "$value": "20px", "$description": "页面主标题与核心 KPI 数值" },
+      "xl": { "$value": "24px", "$description": "登录页与核心指标强调标题" },
+      "2xl": { "$value": "28px", "$description": "大号等宽关键数字" }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "regular": { "$value": 400 },
+      "medium": { "$value": 500 },
+      "semibold": { "$value": 600 },
+      "bold": { "$value": 700 }
+    },
+    "lineHeight": {
+      "$type": "number",
+      "tight": { "$value": 1.25 },
+      "snug": { "$value": 1.4 },
+      "normal": { "$value": 1.55 }
+    }
+  },
+  "size": {
+    "$type": "dimension",
+    "sidebar": { "$value": "224px", "$description": "桌面常驻侧栏宽度" },
+    "rail": { "$value": "60px", "$description": "子应用模式图标轨宽度" },
+    "topbar": { "$value": "56px", "$description": "顶部搜索与操作栏高度" },
+    "tabbar": { "$value": "56px", "$description": "移动端底部导航栏高度" },
+    "control-sm": { "$value": "32px", "$description": "桌面紧凑按钮/筛选控件高度" },
+    "control-md": { "$value": "36px", "$description": "桌面标准输入与主按钮高度" },
+    "control-touch": { "$value": "44px", "$description": "移动端无障碍最小触控热区（>=44px）" },
+    "container-max": { "$value": "1120px", "$description": "内容版心最大宽度" }
+  },
+  "duration": {
+    "$type": "duration",
+    "micro": { "$value": "120ms", "$description": "高频按钮/悬停微反馈" },
+    "short": { "$value": "200ms", "$description": "常规面板与状态过渡" },
+    "long": { "$value": "360ms", "$description": "抽屉与层级面板展开" }
+  },
+  "ease": {
+    "$type": "string",
+    "out": { "$value": "cubic-bezier(0.2, 0, 0, 1)" }
+  },
+  "z": {
+    "$type": "number",
+    "base": { "$value": 0 },
+    "raised": { "$value": 10 },
+    "sticky": { "$value": 20 },
+    "sidebar": { "$value": 30 },
+    "overlay": { "$value": 40 },
+    "modal": { "$value": 50 },
+    "popover": { "$value": 70 },
+    "toast": { "$value": 90 }
+  }
+}

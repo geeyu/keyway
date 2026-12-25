@@ -1,0 +1,70 @@
+{
+  "meta": {
+    "theme": { "$type": "string", "$value": "keyway-liquid-glass" },
+    "description": { "$type": "string", "$value": "Keyway v4.1 光学通透玻璃工作台（Operate 高对比色阶 + 厚度倒角玻璃卡片与圆润胶囊体系）" }
+  },
+  "color": {
+    "$type": "color",
+    "bg": {
+      "canvas": { "$value": "#EDF2F8", "$description": "底层冷雾工作室画布（与纯白玻璃表面 OKLCH ΔL >= 0.039，承托磨砂通透折射）" },
+      "chrome": { "$value": "#E5ECF6", "$description": "左侧常驻导航与内嵌玻璃槽底色" },
+      "surface": { "$value": "#FFFFFF", "$description": "抬升玻璃卡片、列表、顶栏与弹窗高光基色" },
+      "subtle": { "$value": "#E3EAF4", "$description": "次级填充/内凹分段轨道底色" },
+      "hover": { "$value": "#D8E2F0", "$description": "交互强调悬停底色" },
+      "terminal": { "$value": "#111622", "$description": "日志与 CLI 暗色终端面板底色" }
+    },
+    "text": {
+      "primary": { "$value": "#111827", "$description": "主标题与核心正文（APCA Lc >= 100, WCAG >= 16:1）" },
+      "secondary": { "$value": "#4B5563", "$description": "次要说明文字（APCA Lc >= 78, WCAG >= 6.7:1）" },
+      "muted": { "$value": "#596270", "$description": "辅助元信息（白底 WCAG >= 5.7:1, 画布底 WCAG >= 5.1:1, APCA >= 72）" },
+      "onAccent": { "$value": "#FFFFFF", "$description": "主操作/危险按钮文字" },
+      "terminal": { "$value": "#E5E7EB", "$description": "暗色终端正文" }
+    },
+    "border": {
+      "subtle": { "$value": "#D2DCE9", "$description": "1px 玻璃结构分隔线与卡片边" },
+      "control": { "$value": "#B3C0D2", "$description": "按钮/次级控件默认描边" },
+      "strong": { "$value": "#6B7280", "$description": "输入框与强边界（白底 WCAG >= 4.8:1, 画布底 WCAG >= 4.2:1）" }
+    },
+    "accent": {
+      "primary": { "$value": "#1D4ED8", "$description": "全屏唯一高对比钴蓝主操作色（白字 APCA Lc >= 85, WCAG >= 6.7:1）" },
+      "primaryHover": { "$value": "#1E40AF", "$description": "主操作悬停深钴蓝（白字 WCAG >= 8.5:1）" },
+      "primarySoft": { "$value": "#EFF6FF", "$description": "钴蓝极浅底色（用于内网徽标与焦点浅底）" },
+      "danger": { "$value": "#B91C1C", "$description": "危险破坏操作红（白字 APCA Lc >= 83, WCAG >= 6.4:1）" },
+      "dangerHover": { "$value": "#991B1B", "$description": "危险操作悬停深红" },
+      "dangerSoft": { "$value": "#FEF2F2", "$description": "错误提示浅底" },
+      "ok": { "$value": "#15803D", "$description": "在线/健康状态深绿（白底 WCAG >= 5.0:1）" },
+      "okSoft": { "$value": "#ECFDF5", "$description": "健康态浅底" },
+      "warn": { "$value": "#B45309", "$description": "警告/公开提示深琥珀（白底 WCAG >= 5.0:1）" },
+      "warnSoft": { "$value": "#FFFBEB", "$description": "警告态浅底" }
+    },
+    "ink": {
+      "bg": { "$value": "#111827", "$description": "深墨次级强调填充（非主 CTA 专用）" },
+      "hover": { "$value": "#1F2937", "$description": "深墨悬停态" }
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "xs": { "$value": "8px", "$description": "键帽与紧凑微标签" },
+    "sm": { "$value": "12px", "$description": "圆润按钮、输入框、导航项与分段内块" },
+    "md": { "$value": "18px", "$description": "光学玻璃卡片、下拉浮层与图标容器" },
+    "lg": { "$value": "24px", "$description": "顶栏卡片、分组面板与磨砂弹窗" },
+    "full": { "$value": "9999px", "$description": "完整圆润胶囊、圆形玻璃图标按钮与状态徽标" }
+  },
+  "border": {
+    "width": {
+      "$type": "dimension",
+      "default": { "$value": "1px" },
+      "emphasis": { "$value": "1.5px" }
+    }
+  },
+  "shadow": {
+    "$type": "string",
+    "none": { "$value": "none" },
+    "sm": { "$value": "0 3px 8px -2px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.94)" },
+    "card": { "$value": "0 12px 30px -14px rgba(15, 23, 42, 0.13), 0 3px 10px -3px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.055), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(148, 163, 184, 0.16)" },
+    "cardHover": { "$value": "0 20px 42px -14px rgba(29, 78, 216, 0.18), 0 6px 16px -4px rgba(15, 23, 42, 0.09), 0 0 0 1px rgba(37, 99, 235, 0.18), inset 0 1.5px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(37, 99, 235, 0.12)" },
+    "popover": { "$value": "0 20px 46px -10px rgba(15, 23, 42, 0.18), 0 6px 14px -4px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.06), inset 0 1.5px 0 rgba(255, 255, 255, 0.96)" },
+    "modal": { "$value": "0 30px 70px -16px rgba(15, 23, 42, 0.24), 0 12px 26px -8px rgba(29, 78, 216, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.96)" },
+    "buttonActive": { "$value": "inset 0 2px 4px rgba(15, 23, 42, 0.14)" }
+  }
+}

@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  redaction:
+    name: Redaction Guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check repository redaction rules
+        run: node scripts/check-redaction.mjs --files-only
+
+  test:
+    name: Go Vet, Format & Race Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Files not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run unit & integration tests with race detector
+        run: go test -race -count=1 -coverprofile=coverage.out ./...
+
+      - name: Verify cross-platform build (linux/amd64, darwin/arm64, windows/amd64)
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/keyway-linux ./cmd/keyway
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o /tmp/keyway-darwin ./cmd/keyway
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o /tmp/keyway-windows.exe ./cmd/keyway
+
+  web:
+    name: Frontend Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        run: pnpm --dir web install --frozen-lockfile
+      - name: Run TypeScript typecheck
+        run: pnpm --dir web typecheck

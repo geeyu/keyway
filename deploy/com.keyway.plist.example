@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.keyway.gateway</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/path/to/keyway/keyway</string>
+    <string>serve</string>
+    <string>--port</string>
+    <string>1314</string>
+    <string>--title</string>
+    <string>Keyway</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/path/to/keyway</string>
+  <key>StandardOutPath</key>
+  <string>/path/to/keyway/keyway.log</string>
+  <key>StandardErrorPath</key>
+  <string>/path/to/keyway/keyway.log</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+</dict>
+</plist>

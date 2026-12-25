@@ -1,0 +1,71 @@
+{{define "body"}}
+<div class="auth-topbar">
+  <button type="button" class="icon-btn" id="theme-btn" aria-label="切换浅色或深色主题">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+  </button>
+</div>
+<main class="auth-page">
+  <div class="auth-card">
+    <div class="brand-row">
+      <span class="brand-mark" aria-hidden="true">
+        <img class="brand-mark-img" src="{{.AssetBase}}/img/brand-128.webp" alt="" width="32" height="32" decoding="async">
+      </span>
+      <span class="brand-name">{{.SiteTitle}}</span>
+    </div>
+    <h1 class="auth-title">两步验证</h1>
+    <p class="auth-lead">输入认证器中的 6 位动态码，填满后自动完成验证。</p>
+    {{if .Data.Error}}
+    <div class="alert alert-danger" role="alert" style="margin-bottom:16px">{{.Data.Error}}</div>
+    {{end}}
+    <form method="POST" action="/login/2fa" class="auth-form" id="twofa-form">
+      <input type="hidden" name="next" value="{{.Data.Next}}">
+      <div class="field">
+        <label for="code">6 位动态码</label>
+        <div class="otp-field">
+          <div class="otp-boxes" id="otp-boxes" aria-hidden="true">
+            <span class="otp-cell"></span><span class="otp-cell"></span><span class="otp-cell"></span>
+            <span class="otp-cell"></span><span class="otp-cell"></span><span class="otp-cell"></span>
+          </div>
+          <input type="text" id="code" name="code" class="otp-real" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required autofocus>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-lg btn-block">验证并登录</button>
+    </form>
+    <p class="auth-foot"><a href="/login">返回重新输入密码</a></p>
+  </div>
+</main>
+<script>
+(function(){
+  var tb = document.getElementById('theme-btn');
+  if (tb) tb.addEventListener('click', function(){
+    document.documentElement.classList.add('theme-switching');
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('kw_theme', next);
+    requestAnimationFrame(function(){ document.documentElement.classList.remove('theme-switching'); });
+  });
+  var code = document.getElementById('code');
+  var form = document.getElementById('twofa-form');
+  var cells = document.querySelectorAll('#otp-boxes .otp-cell');
+  function sync(focused){
+    var v = code.value.replace(/\D/g, '').slice(0, 6);
+    if (code.value !== v) code.value = v;
+    for (var i = 0; i < cells.length; i++){
+      cells[i].textContent = v[i] || '';
+      cells[i].classList.toggle('filled', i < v.length);
+      cells[i].classList.toggle('active', focused && (i === v.length || (v.length === 6 && i === 5)));
+    }
+    return v;
+  }
+  if (code && form) {
+    code.addEventListener('focus', function(){ sync(true); });
+    code.addEventListener('blur', function(){ sync(false); });
+    code.addEventListener('input', function(){
+      var v = sync(true);
+      if (v.length === 6) form.submit();
+    });
+    sync(document.activeElement === code);
+  }
+})();
+</script>
+{{end}}

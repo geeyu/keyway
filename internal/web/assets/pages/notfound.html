@@ -1,0 +1,16 @@
+{{define "body"}}
+<main class="auth-page">
+  <div class="auth-card" style="text-align:center">
+    <div class="brand-row" style="justify-content:center">
+      <span class="brand-mark" aria-hidden="true">
+        <img class="brand-mark-img" src="{{.AssetBase}}/img/brand-128.webp" alt="" width="32" height="32" decoding="async">
+      </span>
+      <span class="brand-name">{{.SiteTitle}}</span>
+    </div>
+    <div style="margin:0 auto 14px;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;border:1px solid #eaeaea;background:#fafafa;font-family:var(--mono);font-size:12px;color:#666666">404 · Not Found</div>
+    <h1 class="auth-title">找不到目标服务或链接已失效</h1>
+    <p class="auth-lead">当前路径未匹配已注册转发规则，或临时分享链接已过期被吊销。</p>
+    <a href="/" class="btn btn-primary btn-lg btn-block">返回控制台</a>
+  </div>
+</main>
+{{end}}

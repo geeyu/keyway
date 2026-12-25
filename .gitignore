@@ -1,0 +1,21 @@
+# Build artifacts
+/keyway
+/dist/
+coverage.out
+web/node_modules/
+web/.vite/
+
+# Runtime SQLite database & local TLS certs
+/data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Local private redaction rules
+.redaction-identity-rules.json

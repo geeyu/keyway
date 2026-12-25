@@ -1,0 +1,201 @@
+/* Keyway v0.2 Design Tokens — Obsidian & Porcelain Precision (Single Source of Truth) */
+
+:root {
+  /* Palette: Keyway v4.0 Precision Instrument (synced with web/tokens/keyway.tokens.json) */
+  --bg: #f2f4f7;
+  --surface: #ffffff;
+  --surface-2: #ebf0f5;
+  --well: #e8ecf1;
+  --well-hover: #dfe5ec;
+  --row-hover: rgba(17, 24, 39, 0.03);
+
+  --border: #d8dee6;
+  --border-control: #6b7280;
+  --border-strong: #4b5563;
+
+  --text: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #596270;
+  --seg-active-bg: #ffffff;
+  --seg-active-border: #d8dee6;
+
+  /* Primary Action: Sole High-Contrast Cobalt #1D4ED8 (APCA Lc 87.2, WCAG 6.7:1) */
+  --primary-bg: #1d4ed8;
+  --primary-hover: #1e40af;
+  --primary-fg: #ffffff;
+  --primary-shadow: 0 1px 2px rgba(29, 78, 216, 0.24);
+
+  /* Signal & Focus Accent: Optical Cobalt */
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: #eff6ff;
+  --focus-ring: rgba(29, 78, 216, 0.16);
+
+  /* Semantic Status */
+  --ok: #15803d;
+  --ok-dot: #15803d;
+  --ok-bg: #ecfdf5;
+  --warn: #b45309;
+  --warn-bg: #fffbeb;
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
+  --danger-fg: #ffffff;
+  --danger-bg: #fef2f2;
+  --danger-border: #fecaca;
+
+  /* Tactile Jewel-Gradient App Icon Tints (Apple iOS Squircle Craft) */
+  --tint-0-bg: linear-gradient(145deg, #475569 0%, #1e293b 60%, #0f172a 100%); --tint-0-fg: #f8fafc;
+  --tint-1-bg: linear-gradient(145deg, #10b981 0%, #059669 55%, #065f46 100%); --tint-1-fg: #ffffff;
+  --tint-2-bg: linear-gradient(145deg, #3b82f6 0%, #2563eb 52%, #1d4ed8 100%); --tint-2-fg: #ffffff;
+  --tint-3-bg: linear-gradient(145deg, #f97316 0%, #ea580c 55%, #9a3412 100%); --tint-3-fg: #ffffff;
+  --tint-4-bg: linear-gradient(145deg, #8b5cf6 0%, #7c3aed 52%, #4c1d95 100%); --tint-4-fg: #ffffff;
+  --tint-5-bg: linear-gradient(145deg, #06b6d4 0%, #0891b2 55%, #155e75 100%); --tint-5-fg: #ffffff;
+  --favicon-tile-bg: linear-gradient(180deg, #ffffff 0%, #eef2f7 100%);
+  --shadow-app-icon: 0 4px 12px -2px rgba(15, 23, 42, 0.22), 0 1px 3px rgba(15, 23, 42, 0.12);
+  --shadow-brand-icon: 0 3px 10px -2px rgba(37, 99, 235, 0.42), 0 1px 2px rgba(15, 23, 42, 0.18);
+
+  /* Frosted Chrome & Elevation */
+  --header-bg: rgba(245, 246, 248, 0.84);
+  --dock-bg: rgba(255, 255, 255, 0.86);
+  --backdrop: rgba(15, 23, 42, 0.36);
+  --qr-bg: #ffffff;
+  --auth-dot: rgba(15, 23, 42, 0.07);
+  --switch-track: #d4d8e1;
+  --switch-knob: #ffffff;
+  --switch-active: var(--accent);
+  --shadow-knob: 0 1px 2px rgba(15, 23, 42, 0.24);
+
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px -4px rgba(15, 23, 42, 0.04);
+  --shadow-card-hover: 0 6px 18px -4px rgba(15, 23, 42, 0.09), 0 2px 4px rgba(15, 23, 42, 0.04);
+  --shadow-segmented: 0 1px 2px rgba(15, 23, 42, 0.09), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  --shadow-popover: 0 12px 32px -6px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --shadow-modal: 0 24px 64px -12px rgba(15, 23, 42, 0.22), 0 4px 16px -4px rgba(15, 23, 42, 0.08);
+  --shadow-dock: 0 8px 28px -4px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+
+  /* Typography */
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
+
+  --text-xs: 0.75rem;      /* 12px floor */
+  --text-sm: 0.8125rem;    /* 13px */
+  --text-base: 0.875rem;   /* 14px */
+  --text-md: 0.9375rem;    /* 15px */
+  --text-lg: 1.0625rem;    /* 17px */
+  --text-xl: 1.375rem;     /* 22px */
+  --text-2xl: 1.625rem;    /* 26px */
+
+  /* Spacing Scale */
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Concentric Radii */
+  --radius-xs: 6px;
+  --radius-sm: 9px;
+  --radius-md: 11px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-sheet: 22px;
+  --radius-full: 9999px;
+
+  /* Motion */
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-exit: 140ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Layout & Layers */
+  --header-h: 60px;
+  --content-max: 1080px;
+  --z-sticky: 20;
+  --z-dropdown: 40;
+  --z-modal: 60;
+  --z-toast: 80;
+}
+
+[data-theme="dark"] {
+  /* Palette: Machined Obsidian Dark */
+  --bg: #0c0d10;
+  --surface: #14161b;
+  --surface-2: #191c22;
+  --well: #1b1e25;
+  --well-hover: #242832;
+  --row-hover: rgba(255, 255, 255, 0.035);
+
+  --border: rgba(255, 255, 255, 0.08);
+  --border-control: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.24);
+
+  --text: #f2f4f8;
+  --text-secondary: #a1a9b8;
+  --text-muted: #8e97aa;
+  --seg-active-bg: #262a34;
+  --seg-active-border: rgba(255, 255, 255, 0.12);
+
+  /* Primary Action: Porcelain Light Contrast */
+  --primary-bg: #f3f5f8;
+  --primary-hover: #ffffff;
+  --primary-fg: #0c0d10;
+  --primary-shadow: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
+  /* Signal & Focus Accent */
+  --accent: #529dff;
+  --accent-hover: #7bb4ff;
+  --accent-soft: rgba(82, 157, 255, 0.14);
+  --focus-ring: rgba(82, 157, 255, 0.34);
+
+  /* Semantic Status */
+  --ok: #4ade80;
+  --ok-dot: #22c55e;
+  --ok-bg: rgba(34, 197, 94, 0.13);
+  --warn: #fbbf24;
+  --warn-bg: rgba(245, 158, 11, 0.14);
+  --danger: #f87171;
+  --danger-hover: #ef4444;
+  --danger-fg: #0c0d10;
+  --danger-bg: rgba(239, 68, 68, 0.14);
+  --danger-border: rgba(248, 113, 113, 0.32);
+
+  /* Tactile Jewel-Gradient App Icon Tints (Dark Mode Tuned) */
+  --tint-0-bg: linear-gradient(145deg, #475569 0%, #1e293b 62%, #0f172a 100%); --tint-0-fg: #f8fafc;
+  --tint-1-bg: linear-gradient(145deg, #10b981 0%, #059669 58%, #064e3b 100%); --tint-1-fg: #ffffff;
+  --tint-2-bg: linear-gradient(145deg, #3b82f6 0%, #2563eb 55%, #172554 100%); --tint-2-fg: #ffffff;
+  --tint-3-bg: linear-gradient(145deg, #f97316 0%, #ea580c 58%, #7c2d12 100%); --tint-3-fg: #ffffff;
+  --tint-4-bg: linear-gradient(145deg, #8b5cf6 0%, #6d28d9 55%, #2e1065 100%); --tint-4-fg: #ffffff;
+  --tint-5-bg: linear-gradient(145deg, #06b6d4 0%, #0891b2 58%, #0e344d 100%); --tint-5-fg: #ffffff;
+  --favicon-tile-bg: linear-gradient(180deg, #252935 0%, #171a22 100%);
+  --shadow-app-icon: 0 5px 14px -2px rgba(0, 0, 0, 0.52), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-brand-icon: 0 4px 12px -2px rgba(37, 99, 235, 0.55), 0 1px 3px rgba(0, 0, 0, 0.45);
+
+  /* Frosted Chrome & Elevation */
+  --header-bg: rgba(12, 13, 16, 0.84);
+  --dock-bg: rgba(20, 22, 27, 0.86);
+  --backdrop: rgba(0, 0, 0, 0.64);
+  --qr-bg: #ffffff;
+  --auth-dot: rgba(255, 255, 255, 0.055);
+  --switch-track: #2e333f;
+  --switch-knob: #ffffff;
+  --switch-active: var(--accent);
+  --shadow-knob: 0 1px 2px rgba(0, 0, 0, 0.45);
+
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 16px -6px rgba(0, 0, 0, 0.35);
+  --shadow-card-hover: 0 10px 26px -6px rgba(0, 0, 0, 0.56), 0 2px 6px rgba(0, 0, 0, 0.32);
+  --shadow-segmented: 0 1px 3px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-popover: 0 16px 40px -8px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --shadow-modal: 0 28px 72px -12px rgba(0, 0, 0, 0.78), 0 4px 16px rgba(0, 0, 0, 0.45);
+  --shadow-dock: 0 10px 32px -4px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}

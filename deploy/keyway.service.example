@@ -1,0 +1,28 @@
+# Keyway systemd user service unit example
+#
+# Quick install (recommended):
+#   keyway daemon install
+#
+# Manual install:
+#   mkdir -p ~/.local/share/keyway ~/.config/systemd/user
+#   cp deploy/keyway.service.example ~/.config/systemd/user/keyway.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now keyway
+#   loginctl enable-linger "$USER"   # keep running after SSH logout
+
+[Unit]
+Description=Keyway personal authenticated reverse proxy gateway
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/keyway
+ExecStart=%h/.local/bin/keyway serve --port 1314 --data-dir %h/.local/share/keyway --title "Keyway"
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

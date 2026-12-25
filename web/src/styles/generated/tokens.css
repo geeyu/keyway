@@ -1,0 +1,93 @@
+/**
+ * Do not edit directly, this file was auto-generated.
+ */
+
+:root {
+  --space-0: 0px; /** 零间距 */
+  --space-1: 4px; /** 微调间隙（图标与标签内距） */
+  --space-2: 8px; /** 基础步长 1x（紧凑元素内部间距） */
+  --space-3: 12px; /** 控件内边距（按钮/输入框） */
+  --space-4: 16px; /** 基础步长 2x（常规组件内边距与栅格间距） */
+  --space-5: 20px; /** 卡片标准内边距 */
+  --space-6: 24px; /** 区块间距与外部留白 */
+  --space-8: 32px; /** 页面主分区间距 */
+  --space-12: 48px; /** 大留白间距 */
+  --space-1-5: 6px; /** 紧凑胶囊与控件微间距 */
+  --space-2-5: 10px; /** 卡片内次级间隙 */
+  --font-family-sans: "Geist", -apple-system, "BlinkMacSystemFont", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif;
+  --font-family-mono: "Geist Mono", ui-monospace, "SFMono-Regular", "SF Mono", "Menlo", "Consolas", monospace;
+  --font-size-xs: 12px; /** 辅助标签/元信息（全局最低底线 12px） */
+  --font-size-meta: 13px; /** 次要说明/注释/表格辅助列 */
+  --font-size-sm: 14px; /** 后台正文/表格/表单/按钮标准字号 */
+  --font-size-base: 16px; /** 移动端输入框防缩放底线与卡片标题 */
+  --font-size-lg: 20px; /** 页面主标题与核心 KPI 数值 */
+  --font-size-xl: 24px; /** 登录页与核心指标强调标题 */
+  --font-size-2xl: 28px; /** 大号等宽关键数字 */
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-line-height-tight: 1.25;
+  --font-line-height-snug: 1.4;
+  --font-line-height-normal: 1.55;
+  --size-sidebar: 224px; /** 桌面常驻侧栏宽度 */
+  --size-rail: 60px; /** 子应用模式图标轨宽度 */
+  --size-topbar: 56px; /** 顶部搜索与操作栏高度 */
+  --size-tabbar: 56px; /** 移动端底部导航栏高度 */
+  --size-control-sm: 32px; /** 桌面紧凑按钮/筛选控件高度 */
+  --size-control-md: 36px; /** 桌面标准输入与主按钮高度 */
+  --size-control-touch: 44px; /** 移动端无障碍最小触控热区（>=44px） */
+  --size-container-max: 1120px; /** 内容版心最大宽度 */
+  --duration-micro: 120ms; /** 高频按钮/悬停微反馈 */
+  --duration-short: 200ms; /** 常规面板与状态过渡 */
+  --duration-long: 360ms; /** 抽屉与层级面板展开 */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --z-base: 0;
+  --z-raised: 10;
+  --z-sticky: 20;
+  --z-sidebar: 30;
+  --z-overlay: 40;
+  --z-modal: 50;
+  --z-popover: 70;
+  --z-toast: 90;
+  --color-bg-canvas: #edf2f8; /** 底层冷雾工作室画布（与纯白玻璃表面 OKLCH ΔL >= 0.039，承托磨砂通透折射） */
+  --color-bg-chrome: #e5ecf6; /** 左侧常驻导航与内嵌玻璃槽底色 */
+  --color-bg-surface: #ffffff; /** 抬升玻璃卡片、列表、顶栏与弹窗高光基色 */
+  --color-bg-subtle: #e3eaf4; /** 次级填充/内凹分段轨道底色 */
+  --color-bg-hover: #d8e2f0; /** 交互强调悬停底色 */
+  --color-bg-terminal: #111622; /** 日志与 CLI 暗色终端面板底色 */
+  --color-text-primary: #111827; /** 主标题与核心正文（APCA Lc >= 100, WCAG >= 16:1） */
+  --color-text-secondary: #4b5563; /** 次要说明文字（APCA Lc >= 78, WCAG >= 6.7:1） */
+  --color-text-muted: #596270; /** 辅助元信息（白底 WCAG >= 5.7:1, 画布底 WCAG >= 5.1:1, APCA >= 72） */
+  --color-text-on-accent: #ffffff; /** 主操作/危险按钮文字 */
+  --color-text-terminal: #e5e7eb; /** 暗色终端正文 */
+  --color-border-subtle: #d2dce9; /** 1px 玻璃结构分隔线与卡片边 */
+  --color-border-control: #b3c0d2; /** 按钮/次级控件默认描边 */
+  --color-border-strong: #6b7280; /** 输入框与强边界（白底 WCAG >= 4.8:1, 画布底 WCAG >= 4.2:1） */
+  --color-accent-primary: #1d4ed8; /** 全屏唯一高对比钴蓝主操作色（白字 APCA Lc >= 85, WCAG >= 6.7:1） */
+  --color-accent-primary-hover: #1e40af; /** 主操作悬停深钴蓝（白字 WCAG >= 8.5:1） */
+  --color-accent-primary-soft: #eff6ff; /** 钴蓝极浅底色（用于内网徽标与焦点浅底） */
+  --color-accent-danger: #b91c1c; /** 危险破坏操作红（白字 APCA Lc >= 83, WCAG >= 6.4:1） */
+  --color-accent-danger-hover: #991b1b; /** 危险操作悬停深红 */
+  --color-accent-danger-soft: #fef2f2; /** 错误提示浅底 */
+  --color-accent-ok: #15803d; /** 在线/健康状态深绿（白底 WCAG >= 5.0:1） */
+  --color-accent-ok-soft: #ecfdf5; /** 健康态浅底 */
+  --color-accent-warn: #b45309; /** 警告/公开提示深琥珀（白底 WCAG >= 5.0:1） */
+  --color-accent-warn-soft: #fffbeb; /** 警告态浅底 */
+  --color-ink-bg: #111827; /** 深墨次级强调填充（非主 CTA 专用） */
+  --color-ink-hover: #1f2937; /** 深墨悬停态 */
+  --radius-xs: 8px; /** 键帽与紧凑微标签 */
+  --radius-sm: 12px; /** 圆润按钮、输入框、导航项与分段内块 */
+  --radius-md: 18px; /** 光学玻璃卡片、下拉浮层与图标容器 */
+  --radius-lg: 24px; /** 顶栏卡片、分组面板与磨砂弹窗 */
+  --radius-full: 9999px; /** 完整圆润胶囊、圆形玻璃图标按钮与状态徽标 */
+  --border-width-default: 1px;
+  --border-width-emphasis: 1.5px;
+  --shadow-none: none;
+  --shadow-sm: 0 3px 8px -2px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.94);
+  --shadow-card: 0 12px 30px -14px rgba(15, 23, 42, 0.13), 0 3px 10px -3px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.055), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(148, 163, 184, 0.16);
+  --shadow-card-hover: 0 20px 42px -14px rgba(29, 78, 216, 0.18), 0 6px 16px -4px rgba(15, 23, 42, 0.09), 0 0 0 1px rgba(37, 99, 235, 0.18), inset 0 1.5px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(37, 99, 235, 0.12);
+  --shadow-popover: 0 20px 46px -10px rgba(15, 23, 42, 0.18), 0 6px 14px -4px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.06), inset 0 1.5px 0 rgba(255, 255, 255, 0.96);
+  --shadow-modal: 0 30px 70px -16px rgba(15, 23, 42, 0.24), 0 12px 26px -8px rgba(29, 78, 216, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.96);
+  --shadow-button-active: inset 0 2px 4px rgba(15, 23, 42, 0.14);
+}

@@ -1,0 +1,590 @@
+{
+  "meta": {
+    "theme": "keyway-liquid-glass",
+    "description": "Keyway v4.1 光学通透玻璃工作台（Operate 高对比色阶 + 厚度倒角玻璃卡片与圆润胶囊体系）"
+  },
+  "tokens": {
+    "--space-0": {
+      "value": "0px",
+      "cssVar": "--space-0",
+      "path": "space.0",
+      "type": "dimension",
+      "description": "零间距"
+    },
+    "--space-1": {
+      "value": "4px",
+      "cssVar": "--space-1",
+      "path": "space.1",
+      "type": "dimension",
+      "description": "微调间隙（图标与标签内距）"
+    },
+    "--space-2": {
+      "value": "8px",
+      "cssVar": "--space-2",
+      "path": "space.2",
+      "type": "dimension",
+      "description": "基础步长 1x（紧凑元素内部间距）"
+    },
+    "--space-3": {
+      "value": "12px",
+      "cssVar": "--space-3",
+      "path": "space.3",
+      "type": "dimension",
+      "description": "控件内边距（按钮/输入框）"
+    },
+    "--space-4": {
+      "value": "16px",
+      "cssVar": "--space-4",
+      "path": "space.4",
+      "type": "dimension",
+      "description": "基础步长 2x（常规组件内边距与栅格间距）"
+    },
+    "--space-5": {
+      "value": "20px",
+      "cssVar": "--space-5",
+      "path": "space.5",
+      "type": "dimension",
+      "description": "卡片标准内边距"
+    },
+    "--space-6": {
+      "value": "24px",
+      "cssVar": "--space-6",
+      "path": "space.6",
+      "type": "dimension",
+      "description": "区块间距与外部留白"
+    },
+    "--space-8": {
+      "value": "32px",
+      "cssVar": "--space-8",
+      "path": "space.8",
+      "type": "dimension",
+      "description": "页面主分区间距"
+    },
+    "--space-12": {
+      "value": "48px",
+      "cssVar": "--space-12",
+      "path": "space.12",
+      "type": "dimension",
+      "description": "大留白间距"
+    },
+    "--space-1-5": {
+      "value": "6px",
+      "cssVar": "--space-1-5",
+      "path": "space.1-5",
+      "type": "dimension",
+      "description": "紧凑胶囊与控件微间距"
+    },
+    "--space-2-5": {
+      "value": "10px",
+      "cssVar": "--space-2-5",
+      "path": "space.2-5",
+      "type": "dimension",
+      "description": "卡片内次级间隙"
+    },
+    "--font-family-sans": {
+      "value": "\"Geist\", -apple-system, \"BlinkMacSystemFont\", \"SF Pro Text\", \"PingFang SC\", \"Hiragino Sans GB\", \"Noto Sans SC\", system-ui, sans-serif",
+      "cssVar": "--font-family-sans",
+      "path": "font.family.sans",
+      "type": "string"
+    },
+    "--font-family-mono": {
+      "value": "\"Geist Mono\", ui-monospace, \"SFMono-Regular\", \"SF Mono\", \"Menlo\", \"Consolas\", monospace",
+      "cssVar": "--font-family-mono",
+      "path": "font.family.mono",
+      "type": "string"
+    },
+    "--font-size-xs": {
+      "value": "12px",
+      "cssVar": "--font-size-xs",
+      "path": "font.size.xs",
+      "type": "dimension",
+      "description": "辅助标签/元信息（全局最低底线 12px）"
+    },
+    "--font-size-meta": {
+      "value": "13px",
+      "cssVar": "--font-size-meta",
+      "path": "font.size.meta",
+      "type": "dimension",
+      "description": "次要说明/注释/表格辅助列"
+    },
+    "--font-size-sm": {
+      "value": "14px",
+      "cssVar": "--font-size-sm",
+      "path": "font.size.sm",
+      "type": "dimension",
+      "description": "后台正文/表格/表单/按钮标准字号"
+    },
+    "--font-size-base": {
+      "value": "16px",
+      "cssVar": "--font-size-base",
+      "path": "font.size.base",
+      "type": "dimension",
+      "description": "移动端输入框防缩放底线与卡片标题"
+    },
+    "--font-size-lg": {
+      "value": "20px",
+      "cssVar": "--font-size-lg",
+      "path": "font.size.lg",
+      "type": "dimension",
+      "description": "页面主标题与核心 KPI 数值"
+    },
+    "--font-size-xl": {
+      "value": "24px",
+      "cssVar": "--font-size-xl",
+      "path": "font.size.xl",
+      "type": "dimension",
+      "description": "登录页与核心指标强调标题"
+    },
+    "--font-size-2xl": {
+      "value": "28px",
+      "cssVar": "--font-size-2xl",
+      "path": "font.size.2xl",
+      "type": "dimension",
+      "description": "大号等宽关键数字"
+    },
+    "--font-weight-regular": {
+      "value": 400,
+      "cssVar": "--font-weight-regular",
+      "path": "font.weight.regular",
+      "type": "fontWeight"
+    },
+    "--font-weight-medium": {
+      "value": 500,
+      "cssVar": "--font-weight-medium",
+      "path": "font.weight.medium",
+      "type": "fontWeight"
+    },
+    "--font-weight-semibold": {
+      "value": 600,
+      "cssVar": "--font-weight-semibold",
+      "path": "font.weight.semibold",
+      "type": "fontWeight"
+    },
+    "--font-weight-bold": {
+      "value": 700,
+      "cssVar": "--font-weight-bold",
+      "path": "font.weight.bold",
+      "type": "fontWeight"
+    },
+    "--font-line-height-tight": {
+      "value": 1.25,
+      "cssVar": "--font-line-height-tight",
+      "path": "font.lineHeight.tight",
+      "type": "number"
+    },
+    "--font-line-height-snug": {
+      "value": 1.4,
+      "cssVar": "--font-line-height-snug",
+      "path": "font.lineHeight.snug",
+      "type": "number"
+    },
+    "--font-line-height-normal": {
+      "value": 1.55,
+      "cssVar": "--font-line-height-normal",
+      "path": "font.lineHeight.normal",
+      "type": "number"
+    },
+    "--size-sidebar": {
+      "value": "224px",
+      "cssVar": "--size-sidebar",
+      "path": "size.sidebar",
+      "type": "dimension",
+      "description": "桌面常驻侧栏宽度"
+    },
+    "--size-rail": {
+      "value": "60px",
+      "cssVar": "--size-rail",
+      "path": "size.rail",
+      "type": "dimension",
+      "description": "子应用模式图标轨宽度"
+    },
+    "--size-topbar": {
+      "value": "56px",
+      "cssVar": "--size-topbar",
+      "path": "size.topbar",
+      "type": "dimension",
+      "description": "顶部搜索与操作栏高度"
+    },
+    "--size-tabbar": {
+      "value": "56px",
+      "cssVar": "--size-tabbar",
+      "path": "size.tabbar",
+      "type": "dimension",
+      "description": "移动端底部导航栏高度"
+    },
+    "--size-control-sm": {
+      "value": "32px",
+      "cssVar": "--size-control-sm",
+      "path": "size.control-sm",
+      "type": "dimension",
+      "description": "桌面紧凑按钮/筛选控件高度"
+    },
+    "--size-control-md": {
+      "value": "36px",
+      "cssVar": "--size-control-md",
+      "path": "size.control-md",
+      "type": "dimension",
+      "description": "桌面标准输入与主按钮高度"
+    },
+    "--size-control-touch": {
+      "value": "44px",
+      "cssVar": "--size-control-touch",
+      "path": "size.control-touch",
+      "type": "dimension",
+      "description": "移动端无障碍最小触控热区（>=44px）"
+    },
+    "--size-container-max": {
+      "value": "1120px",
+      "cssVar": "--size-container-max",
+      "path": "size.container-max",
+      "type": "dimension",
+      "description": "内容版心最大宽度"
+    },
+    "--duration-micro": {
+      "value": "120ms",
+      "cssVar": "--duration-micro",
+      "path": "duration.micro",
+      "type": "duration",
+      "description": "高频按钮/悬停微反馈"
+    },
+    "--duration-short": {
+      "value": "200ms",
+      "cssVar": "--duration-short",
+      "path": "duration.short",
+      "type": "duration",
+      "description": "常规面板与状态过渡"
+    },
+    "--duration-long": {
+      "value": "360ms",
+      "cssVar": "--duration-long",
+      "path": "duration.long",
+      "type": "duration",
+      "description": "抽屉与层级面板展开"
+    },
+    "--ease-out": {
+      "value": "cubic-bezier(0.2, 0, 0, 1)",
+      "cssVar": "--ease-out",
+      "path": "ease.out",
+      "type": "string"
+    },
+    "--z-base": {
+      "value": 0,
+      "cssVar": "--z-base",
+      "path": "z.base",
+      "type": "number"
+    },
+    "--z-raised": {
+      "value": 10,
+      "cssVar": "--z-raised",
+      "path": "z.raised",
+      "type": "number"
+    },
+    "--z-sticky": {
+      "value": 20,
+      "cssVar": "--z-sticky",
+      "path": "z.sticky",
+      "type": "number"
+    },
+    "--z-sidebar": {
+      "value": 30,
+      "cssVar": "--z-sidebar",
+      "path": "z.sidebar",
+      "type": "number"
+    },
+    "--z-overlay": {
+      "value": 40,
+      "cssVar": "--z-overlay",
+      "path": "z.overlay",
+      "type": "number"
+    },
+    "--z-modal": {
+      "value": 50,
+      "cssVar": "--z-modal",
+      "path": "z.modal",
+      "type": "number"
+    },
+    "--z-popover": {
+      "value": 70,
+      "cssVar": "--z-popover",
+      "path": "z.popover",
+      "type": "number"
+    },
+    "--z-toast": {
+      "value": 90,
+      "cssVar": "--z-toast",
+      "path": "z.toast",
+      "type": "number"
+    },
+    "--color-bg-canvas": {
+      "value": "#edf2f8",
+      "cssVar": "--color-bg-canvas",
+      "path": "color.bg.canvas",
+      "type": "color",
+      "description": "底层冷雾工作室画布（与纯白玻璃表面 OKLCH ΔL >= 0.039，承托磨砂通透折射）"
+    },
+    "--color-bg-chrome": {
+      "value": "#e5ecf6",
+      "cssVar": "--color-bg-chrome",
+      "path": "color.bg.chrome",
+      "type": "color",
+      "description": "左侧常驻导航与内嵌玻璃槽底色"
+    },
+    "--color-bg-surface": {
+      "value": "#ffffff",
+      "cssVar": "--color-bg-surface",
+      "path": "color.bg.surface",
+      "type": "color",
+      "description": "抬升玻璃卡片、列表、顶栏与弹窗高光基色"
+    },
+    "--color-bg-subtle": {
+      "value": "#e3eaf4",
+      "cssVar": "--color-bg-subtle",
+      "path": "color.bg.subtle",
+      "type": "color",
+      "description": "次级填充/内凹分段轨道底色"
+    },
+    "--color-bg-hover": {
+      "value": "#d8e2f0",
+      "cssVar": "--color-bg-hover",
+      "path": "color.bg.hover",
+      "type": "color",
+      "description": "交互强调悬停底色"
+    },
+    "--color-bg-terminal": {
+      "value": "#111622",
+      "cssVar": "--color-bg-terminal",
+      "path": "color.bg.terminal",
+      "type": "color",
+      "description": "日志与 CLI 暗色终端面板底色"
+    },
+    "--color-text-primary": {
+      "value": "#111827",
+      "cssVar": "--color-text-primary",
+      "path": "color.text.primary",
+      "type": "color",
+      "description": "主标题与核心正文（APCA Lc >= 100, WCAG >= 16:1）"
+    },
+    "--color-text-secondary": {
+      "value": "#4b5563",
+      "cssVar": "--color-text-secondary",
+      "path": "color.text.secondary",
+      "type": "color",
+      "description": "次要说明文字（APCA Lc >= 78, WCAG >= 6.7:1）"
+    },
+    "--color-text-muted": {
+      "value": "#596270",
+      "cssVar": "--color-text-muted",
+      "path": "color.text.muted",
+      "type": "color",
+      "description": "辅助元信息（白底 WCAG >= 5.7:1, 画布底 WCAG >= 5.1:1, APCA >= 72）"
+    },
+    "--color-text-on-accent": {
+      "value": "#ffffff",
+      "cssVar": "--color-text-on-accent",
+      "path": "color.text.onAccent",
+      "type": "color",
+      "description": "主操作/危险按钮文字"
+    },
+    "--color-text-terminal": {
+      "value": "#e5e7eb",
+      "cssVar": "--color-text-terminal",
+      "path": "color.text.terminal",
+      "type": "color",
+      "description": "暗色终端正文"
+    },
+    "--color-border-subtle": {
+      "value": "#d2dce9",
+      "cssVar": "--color-border-subtle",
+      "path": "color.border.subtle",
+      "type": "color",
+      "description": "1px 玻璃结构分隔线与卡片边"
+    },
+    "--color-border-control": {
+      "value": "#b3c0d2",
+      "cssVar": "--color-border-control",
+      "path": "color.border.control",
+      "type": "color",
+      "description": "按钮/次级控件默认描边"
+    },
+    "--color-border-strong": {
+      "value": "#6b7280",
+      "cssVar": "--color-border-strong",
+      "path": "color.border.strong",
+      "type": "color",
+      "description": "输入框与强边界（白底 WCAG >= 4.8:1, 画布底 WCAG >= 4.2:1）"
+    },
+    "--color-accent-primary": {
+      "value": "#1d4ed8",
+      "cssVar": "--color-accent-primary",
+      "path": "color.accent.primary",
+      "type": "color",
+      "description": "全屏唯一高对比钴蓝主操作色（白字 APCA Lc >= 85, WCAG >= 6.7:1）"
+    },
+    "--color-accent-primary-hover": {
+      "value": "#1e40af",
+      "cssVar": "--color-accent-primary-hover",
+      "path": "color.accent.primaryHover",
+      "type": "color",
+      "description": "主操作悬停深钴蓝（白字 WCAG >= 8.5:1）"
+    },
+    "--color-accent-primary-soft": {
+      "value": "#eff6ff",
+      "cssVar": "--color-accent-primary-soft",
+      "path": "color.accent.primarySoft",
+      "type": "color",
+      "description": "钴蓝极浅底色（用于内网徽标与焦点浅底）"
+    },
+    "--color-accent-danger": {
+      "value": "#b91c1c",
+      "cssVar": "--color-accent-danger",
+      "path": "color.accent.danger",
+      "type": "color",
+      "description": "危险破坏操作红（白字 APCA Lc >= 83, WCAG >= 6.4:1）"
+    },
+    "--color-accent-danger-hover": {
+      "value": "#991b1b",
+      "cssVar": "--color-accent-danger-hover",
+      "path": "color.accent.dangerHover",
+      "type": "color",
+      "description": "危险操作悬停深红"
+    },
+    "--color-accent-danger-soft": {
+      "value": "#fef2f2",
+      "cssVar": "--color-accent-danger-soft",
+      "path": "color.accent.dangerSoft",
+      "type": "color",
+      "description": "错误提示浅底"
+    },
+    "--color-accent-ok": {
+      "value": "#15803d",
+      "cssVar": "--color-accent-ok",
+      "path": "color.accent.ok",
+      "type": "color",
+      "description": "在线/健康状态深绿（白底 WCAG >= 5.0:1）"
+    },
+    "--color-accent-ok-soft": {
+      "value": "#ecfdf5",
+      "cssVar": "--color-accent-ok-soft",
+      "path": "color.accent.okSoft",
+      "type": "color",
+      "description": "健康态浅底"
+    },
+    "--color-accent-warn": {
+      "value": "#b45309",
+      "cssVar": "--color-accent-warn",
+      "path": "color.accent.warn",
+      "type": "color",
+      "description": "警告/公开提示深琥珀（白底 WCAG >= 5.0:1）"
+    },
+    "--color-accent-warn-soft": {
+      "value": "#fffbeb",
+      "cssVar": "--color-accent-warn-soft",
+      "path": "color.accent.warnSoft",
+      "type": "color",
+      "description": "警告态浅底"
+    },
+    "--color-ink-bg": {
+      "value": "#111827",
+      "cssVar": "--color-ink-bg",
+      "path": "color.ink.bg",
+      "type": "color",
+      "description": "深墨次级强调填充（非主 CTA 专用）"
+    },
+    "--color-ink-hover": {
+      "value": "#1f2937",
+      "cssVar": "--color-ink-hover",
+      "path": "color.ink.hover",
+      "type": "color",
+      "description": "深墨悬停态"
+    },
+    "--radius-xs": {
+      "value": "8px",
+      "cssVar": "--radius-xs",
+      "path": "radius.xs",
+      "type": "dimension",
+      "description": "键帽与紧凑微标签"
+    },
+    "--radius-sm": {
+      "value": "12px",
+      "cssVar": "--radius-sm",
+      "path": "radius.sm",
+      "type": "dimension",
+      "description": "圆润按钮、输入框、导航项与分段内块"
+    },
+    "--radius-md": {
+      "value": "18px",
+      "cssVar": "--radius-md",
+      "path": "radius.md",
+      "type": "dimension",
+      "description": "光学玻璃卡片、下拉浮层与图标容器"
+    },
+    "--radius-lg": {
+      "value": "24px",
+      "cssVar": "--radius-lg",
+      "path": "radius.lg",
+      "type": "dimension",
+      "description": "顶栏卡片、分组面板与磨砂弹窗"
+    },
+    "--radius-full": {
+      "value": "9999px",
+      "cssVar": "--radius-full",
+      "path": "radius.full",
+      "type": "dimension",
+      "description": "完整圆润胶囊、圆形玻璃图标按钮与状态徽标"
+    },
+    "--border-width-default": {
+      "value": "1px",
+      "cssVar": "--border-width-default",
+      "path": "border.width.default",
+      "type": "dimension"
+    },
+    "--border-width-emphasis": {
+      "value": "1.5px",
+      "cssVar": "--border-width-emphasis",
+      "path": "border.width.emphasis",
+      "type": "dimension"
+    },
+    "--shadow-none": {
+      "value": "none",
+      "cssVar": "--shadow-none",
+      "path": "shadow.none",
+      "type": "string"
+    },
+    "--shadow-sm": {
+      "value": "0 3px 8px -2px rgba(15, 23, 42, 0.09), 0 1px 2px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.94)",
+      "cssVar": "--shadow-sm",
+      "path": "shadow.sm",
+      "type": "string"
+    },
+    "--shadow-card": {
+      "value": "0 12px 30px -14px rgba(15, 23, 42, 0.13), 0 3px 10px -3px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.055), inset 0 1.5px 0 rgba(255, 255, 255, 0.96), inset 0 -1px 0 rgba(148, 163, 184, 0.16)",
+      "cssVar": "--shadow-card",
+      "path": "shadow.card",
+      "type": "string"
+    },
+    "--shadow-card-hover": {
+      "value": "0 20px 42px -14px rgba(29, 78, 216, 0.18), 0 6px 16px -4px rgba(15, 23, 42, 0.09), 0 0 0 1px rgba(37, 99, 235, 0.18), inset 0 1.5px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(37, 99, 235, 0.12)",
+      "cssVar": "--shadow-card-hover",
+      "path": "shadow.cardHover",
+      "type": "string"
+    },
+    "--shadow-popover": {
+      "value": "0 20px 46px -10px rgba(15, 23, 42, 0.18), 0 6px 14px -4px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.06), inset 0 1.5px 0 rgba(255, 255, 255, 0.96)",
+      "cssVar": "--shadow-popover",
+      "path": "shadow.popover",
+      "type": "string"
+    },
+    "--shadow-modal": {
+      "value": "0 30px 70px -16px rgba(15, 23, 42, 0.24), 0 12px 26px -8px rgba(29, 78, 216, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.07), inset 0 1.5px 0 rgba(255, 255, 255, 0.96)",
+      "cssVar": "--shadow-modal",
+      "path": "shadow.modal",
+      "type": "string"
+    },
+    "--shadow-button-active": {
+      "value": "inset 0 2px 4px rgba(15, 23, 42, 0.14)",
+      "cssVar": "--shadow-button-active",
+      "path": "shadow.buttonActive",
+      "type": "string"
+    }
+  }
+}

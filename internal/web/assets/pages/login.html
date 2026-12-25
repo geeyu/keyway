@@ -1,0 +1,140 @@
+{{define "body"}}
+<div class="auth-topbar">
+  <button type="button" class="icon-btn" id="theme-btn" aria-label="切换浅色或深色主题">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+  </button>
+</div>
+<main class="auth-page">
+  <div class="auth-card">
+    <div class="brand-row">
+      <span class="brand-mark" aria-hidden="true">
+        <img class="brand-mark-img" src="{{.AssetBase}}/img/brand-128.webp" alt="" width="32" height="32" decoding="async">
+      </span>
+      <span class="brand-name">{{.SiteTitle}}</span>
+    </div>
+    <h1 class="auth-title">登录网关</h1>
+    <p class="auth-lead">输入账号密码并通过两步验证登录。</p>
+    <div class="alert alert-danger" id="login-alert" role="alert" style="margin-bottom:16px;{{if not .Data.Error}}display:none{{end}}">{{.Data.Error}}</div>
+    <form method="POST" action="/login" class="auth-form">
+      <input type="hidden" name="next" id="login-next" value="{{.Data.Next}}">
+      <div class="field">
+        <label for="username">用户名</label>
+        <input type="text" id="username" name="username" value="{{.Data.Username}}" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="password">密码</label>
+        <div class="pw-wrap">
+          <input type="password" id="password" name="password" required autocomplete="current-password">
+          <button type="button" class="icon-btn pw-toggle" id="pw-toggle" aria-label="显示密码">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-lg btn-block">继续</button>
+    </form>
+    {{if .Data.HasPasskeys}}
+    <div class="auth-divider"><span>或</span></div>
+    <button type="button" class="btn btn-lg btn-block" id="passkey-login-btn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .13-5.35 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
+      <span>使用 Passkey 一键登录</span>
+    </button>
+    {{end}}
+  </div>
+</main>
+<script>
+(function(){
+  var tb = document.getElementById('theme-btn');
+  if (tb) tb.addEventListener('click', function(){
+    document.documentElement.classList.add('theme-switching');
+    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('kw_theme', next);
+    requestAnimationFrame(function(){ document.documentElement.classList.remove('theme-switching'); });
+  });
+  var pt = document.getElementById('pw-toggle');
+  var pw = document.getElementById('password');
+  if (pt && pw) pt.addEventListener('click', function(){
+    var show = pw.type === 'password';
+    pw.type = show ? 'text' : 'password';
+    pt.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+  });
+
+  var pkBtn = document.getElementById('passkey-login-btn');
+  if (!pkBtn) return;
+  if (!window.PublicKeyCredential) {
+    pkBtn.disabled = true;
+    pkBtn.title = '当前浏览器或非 HTTPS 环境不支持 Passkey';
+    return;
+  }
+  function b64ToBuf(s){
+    s = s.replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    var bin = atob(s);
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return arr.buffer;
+  }
+  function bufToB64(buf){
+    var bytes = new Uint8Array(buf);
+    var bin = '';
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function showAlert(msg){
+    var box = document.getElementById('login-alert');
+    if (box) { box.textContent = msg; box.style.display = 'flex'; }
+  }
+  pkBtn.addEventListener('click', async function(){
+    pkBtn.disabled = true;
+    var orig = pkBtn.innerHTML;
+    pkBtn.textContent = '请在设备上确认验证…';
+    try {
+      var res1 = await fetch('/login/passkey/begin', { method: 'POST', credentials: 'same-origin' });
+      var d1 = await res1.json();
+      if (!res1.ok) throw new Error(d1.error || '初始化 Passkey 登录失败');
+      var pk = d1.options.publicKey;
+      pk.challenge = b64ToBuf(pk.challenge);
+      if (Array.isArray(pk.allowCredentials)) {
+        pk.allowCredentials = pk.allowCredentials.map(function(c){
+          return Object.assign({}, c, { id: b64ToBuf(c.id) });
+        });
+      }
+      var cred = await navigator.credentials.get({ publicKey: pk });
+      var payload = {
+        id: cred.id,
+        rawId: bufToB64(cred.rawId),
+        type: cred.type,
+        response: {
+          authenticatorData: bufToB64(cred.response.authenticatorData),
+          clientDataJSON: bufToB64(cred.response.clientDataJSON),
+          signature: bufToB64(cred.response.signature),
+          userHandle: cred.response.userHandle ? bufToB64(cred.response.userHandle) : ''
+        }
+      };
+      var nextInput = document.getElementById('login-next');
+      var res2 = await fetch('/login/passkey/finish', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ceremony_id: d1.ceremony_id,
+          next: nextInput ? nextInput.value : '',
+          credential: payload
+        })
+      });
+      var d2 = await res2.json();
+      if (!res2.ok) throw new Error(d2.error || 'Passkey 验证失败');
+      window.location.href = d2.redirect || '/';
+    } catch (err) {
+      if (err && err.name === 'NotAllowedError') {
+        showAlert('已取消 Passkey 验证');
+      } else {
+        showAlert((err && err.message) || 'Passkey 登录失败');
+      }
+      pkBtn.disabled = false;
+      pkBtn.innerHTML = orig;
+    }
+  });
+})();
+</script>
+{{end}}

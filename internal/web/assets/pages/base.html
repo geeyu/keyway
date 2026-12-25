@@ -1,0 +1,44 @@
+{{define "base"}}<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="{{.SiteTitle}}">
+  <title>{{.PageTitle}} — {{.SiteTitle}}</title>
+  <link rel="manifest" href="/manifest.webmanifest?v={{.AssetVersion}}" crossorigin="use-credentials">
+  <link rel="icon" type="image/png" sizes="64x64" href="{{.AssetBase}}/img/favicon-64.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="{{.AssetBase}}/img/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="{{.AssetBase}}/img/apple-touch-icon.png">
+  <script>
+    (function(){
+      document.documentElement.setAttribute('data-theme', 'light');
+      document.documentElement.classList.remove('dark');
+    })();
+  </script>
+  <link rel="stylesheet" href="{{.AssetBase}}/bundle.css">
+</head>
+<body>
+  <div class="auth-stage" aria-hidden="true">
+    <img class="auth-stage-bg" src="{{.AssetBase}}/img/auth-bg.webp" alt="" width="1344" height="756" decoding="async" fetchpriority="high">
+    <div class="auth-flare auth-flare-1"></div>
+    <div class="auth-flare auth-flare-2"></div>
+    <div class="auth-flare auth-flare-3"></div>
+    <div class="auth-prism-beam"></div>
+    <canvas class="auth-stage-canvas" id="kw-auth-canvas"></canvas>
+  </div>
+  {{template "body" .}}
+  <script defer src="{{.AssetBase}}/js/auth-fx.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function(){
+        navigator.serviceWorker.register('/sw.js').catch(function(){});
+      });
+    }
+  </script>
+</body>
+</html>{{end}}

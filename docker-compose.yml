@@ -1,0 +1,29 @@
+services:
+  keyway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: keyway
+    restart: unless-stopped
+    # Host networking lets Keyway proxy localhost (127.0.0.1) services directly
+    # on Linux servers and NAS hosts, and auto-detect local listening ports.
+    network_mode: host
+    volumes:
+      - ./data:/app/data
+    environment:
+      KEYWAY_DATA_DIR: /app/data
+      KEYWAY_PORT: "1314"
+      KEYWAY_TITLE: "Keyway"
+      # Set these when terminating HTTPS in front of Keyway (e.g. Tailscale Serve,
+      # Cloudflare Tunnel, or Caddy) to unlock Passkey (FaceID/TouchID) & Web Push:
+      # KEYWAY_PUBLIC_ORIGIN: "https://gateway.example.com"
+      # KEYWAY_TRUSTED_PROXY: "127.0.0.1/32"
+
+  # --- Bridge-network alternative (macOS Docker Desktop / isolated networks) ---
+  # Replace `network_mode: host` above with the block below. When using bridge mode,
+  # point proxied host services to `host.docker.internal` instead of `127.0.0.1`.
+  #
+  #   ports:
+  #     - "1314:1314"
+  #   extra_hosts:
+  #     - "host.docker.internal:host-gateway"

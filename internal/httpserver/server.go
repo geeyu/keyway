@@ -1,0 +1,404 @@
+package httpserver
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/geeyu/keyway/internal/auth"
+	"github.com/geeyu/keyway/internal/domain"
+	"github.com/geeyu/keyway/internal/health"
+	"github.com/geeyu/keyway/internal/proxy"
+	"github.com/geeyu/keyway/internal/push"
+	"github.com/geeyu/keyway/internal/router"
+	"github.com/geeyu/keyway/internal/stats"
+	"github.com/geeyu/keyway/internal/storage"
+	"github.com/geeyu/keyway/internal/web"
+)
+
+const (
+	pendingTTLSeconds = 300
+	setupTTLSeconds   = 600
+)
+
+// Options configures runtime overrides for Server (none mutate SQLite).
+type Options struct {
+	ListenPort      int
+	Version         string
+	TitleOverride   string
+	OriginOverride  string
+	TrustedOverride string
+	UpdateCheckURL  string
+}
+
+// Server wires storage, auth, lock-free router, proxy engine, health prober,
+// runtime stats, and embedded web renderer.
+type Server struct {
+	store        *storage.Store
+	auth         *auth.Authenticator
+	router       *router.Router
+	proxy        *proxy.Engine
+	health       *health.Prober
+	stats        *stats.Collector
+	web          *web.Renderer
+	push         *push.Sender
+	sse          *sseHub
+	sessTrack    *sessionTracker
+	pkStore      *passkeyChallengeStore
+	loginLimiter *auth.RateLimiter
+	totpLimiter  *auth.RateLimiter
+	opts         Options
+}
+
+// New constructs and initializes a Server from an opened SQLite store.
+func New(store *storage.Store, opts Options) (*Server, error) {
+	renderer, err := web.New()
+	if err != nil {
+		return nil, err
+	}
+
+	settings, err := store.GetSettings()
+	if err != nil {
+		return nil, err
+	}
+	settings = applyRuntimeOverrides(settings, opts)
+
+	collector := stats.New()
+	dialer := proxy.NewSafeDialer(opts.ListenPort)
+	engine := proxy.NewEngine(dialer, collector)
+	prober := health.NewProber(dialer)
+	authenticator := auth.New(settings.SessionSecret, settings.SessionTTL, settings.TrustedProxy)
+
+	s := &Server{
+		store:        store,
+		auth:         authenticator,
+		router:       router.New(),
+		proxy:        engine,
+		health:       prober,
+		stats:        collector,
+		web:          renderer,
+		push:         push.NewSender(store),
+		sse:          newSSEHub(),
+		sessTrack:    newSessionTracker(),
+		pkStore:      newPasskeyChallengeStore(),
+		loginLimiter: auth.NewRateLimiter(10, 15*time.Minute),
+		totpLimiter:  auth.NewRateLimiter(10, 15*time.Minute),
+		opts:         opts,
+	}
+	prober.SetOnUpdate(func(h map[string]domain.HealthState) {
+		s.sse.broadcast("health", map[string]any{
+			"health": h,
+			"stats":  s.stats.Snapshot(),
+		})
+	})
+	prober.SetOnTransition(func(t health.Transition) {
+		if !s.router.Snapshot().Settings.PushHealthAlerts {
+			return
+		}
+		targetURL := "/"
+		if t.ServicePath != "" {
+			targetURL = "/app" + t.ServicePath
+		}
+		if t.To == "down" {
+			detail := "后端服务探测不可达，请检查宿主机或端口状态。"
+			if t.Error != "" {
+				detail = "探测异常：" + t.Error
+			}
+			s.sendPushAsync(domain.PushPayload{
+				Title: "⚠️ " + t.ServiceName + " 已离线",
+				Body:  detail,
+				URL:   targetURL,
+				Tag:   "health-" + t.ServiceID,
+			})
+		} else if t.To == "up" {
+			s.sendPushAsync(domain.PushPayload{
+				Title: "✅ " + t.ServiceName + " 已恢复在线",
+				Body:  "后端健康检查恢复正常，点击即可打开应用。",
+				URL:   targetURL,
+				Tag:   "health-" + t.ServiceID,
+			})
+		}
+	})
+	if err := s.Reload(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func applyRuntimeOverrides(st domain.Settings, opts Options) domain.Settings {
+	if opts.TitleOverride != "" {
+		st.SiteTitle = opts.TitleOverride
+	}
+	if opts.OriginOverride != "" {
+		st.PublicOrigin = opts.OriginOverride
+	}
+	if opts.TrustedOverride != "" {
+		st.TrustedProxy = opts.TrustedOverride
+	}
+	return st
+}
+
+// Reload loads owner, settings, and services from SQLite and atomically swaps
+// the compiled routing snapshot.
+func (s *Server) Reload() error {
+	owner, err := s.store.GetOwner()
+	if err != nil {
+		return err
+	}
+	settings, err := s.store.GetSettings()
+	if err != nil {
+		return err
+	}
+	settings = applyRuntimeOverrides(settings, s.opts)
+
+	services, err := s.store.ListServices()
+	if err != nil {
+		return err
+	}
+	dv, _ := s.store.DataVersion()
+
+	s.auth.UpdateConfig(settings.SessionTTL, settings.TrustedProxy)
+	s.router.Replace(owner, settings, services, dv)
+
+	activeIDs := make(map[string]bool, len(services))
+	for _, svc := range services {
+		activeIDs[svc.ID] = true
+	}
+	s.proxy.PruneServices(activeIDs)
+	s.sessTrack.clear()
+	return nil
+}
+
+// StartBackground runs:
+//  1. lightweight SQLite PRAGMA data_version polling (2s) so CLI changes hot-sync live;
+//  2. periodic backend health probing (30s, plus an initial probe).
+//
+// Stop it by cancelling ctx.
+func (s *Server) StartBackground(ctx context.Context) {
+	// Initial health probe.
+	go func() {
+		snap := s.router.Snapshot()
+		if len(snap.Services) > 0 {
+			s.health.ProbeAll(ctx, snap.Services)
+		}
+	}()
+
+	syncTicker := time.NewTicker(2 * time.Second)
+	healthTicker := time.NewTicker(30 * time.Second)
+	go func() {
+		defer syncTicker.Stop()
+		defer healthTicker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-syncTicker.C:
+				dv, err := s.store.DataVersion()
+				if err == nil && dv != s.router.Snapshot().DataVersion {
+					if rerr := s.Reload(); rerr != nil {
+						log.Printf("[keyway] hot reload failed: %v", rerr)
+					} else {
+						log.Printf("[keyway] reloaded state from sqlite (data_version=%d)", dv)
+						go s.health.ProbeAll(ctx, s.router.Snapshot().Services)
+					}
+				}
+			case <-healthTicker.C:
+				snap := s.router.Snapshot()
+				if len(snap.Services) > 0 {
+					s.health.ProbeAll(ctx, snap.Services)
+				}
+			}
+		}
+	}()
+}
+
+// Close releases idle proxy connections. Caller closes the store after HTTP shutdown.
+func (s *Server) Close() {
+	s.sse.closeAll()
+	s.proxy.Close()
+}
+
+// Snapshot exposes the current immutable router snapshot (primarily for startup logs/tests).
+func (s *Server) Snapshot() *router.Snapshot { return s.router.Snapshot() }
+
+// Handler builds the root http.Handler with panic recovery and route dispatch.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Health endpoint for deployment verification & monitoring.
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"version": s.opts.Version,
+		})
+	})
+
+	// Static versioned embedded UI assets, Vite React SPA chunks, PWA manifest/SW & app icons.
+	mux.Handle("/_/assets/", s.web.AssetHandler())
+	mux.Handle("/_/dist/", s.web.DistHandler())
+	iconETag := `"` + s.web.AssetVersion() + `"`
+	mux.HandleFunc("/_/icon-192.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("ETag", iconETag)
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		_, _ = w.Write(s.web.IconPNG(192))
+	})
+	mux.HandleFunc("/_/icon-512.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("ETag", iconETag)
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		_, _ = w.Write(s.web.IconPNG(512))
+	})
+	serveAppleTouch := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("ETag", iconETag)
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		_, _ = w.Write(s.web.AppleTouchIconPNG())
+	}
+	mux.HandleFunc("/apple-touch-icon.png", serveAppleTouch)
+	mux.HandleFunc("/apple-touch-icon-precomposed.png", serveAppleTouch)
+	mux.HandleFunc("/manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(s.web.ManifestJSON(s.router.Snapshot().Settings.SiteTitle))
+	})
+	mux.HandleFunc("/sw.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Service-Worker-Allowed", "/")
+		_, _ = w.Write(s.web.ServiceWorkerJS())
+	})
+	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("ETag", iconETag)
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		_, _ = w.Write(s.web.FaviconPNG())
+	})
+
+	// First-run setup & authentication endpoints.
+	mux.HandleFunc("/setup", s.handleSetup)
+	mux.HandleFunc("/login", s.handleLoginRoute)
+	mux.HandleFunc("/login/2fa", s.handleTwoFA)
+	mux.HandleFunc("/login/passkey/begin", s.handlePasskeyLoginBegin)
+	mux.HandleFunc("/login/passkey/finish", s.handlePasskeyLoginFinish)
+	mux.HandleFunc("/2fa/setup", s.handleTwoFASetup)
+	mux.HandleFunc("/2fa/qr", s.handleTwoFAQr)
+	mux.HandleFunc("/logout", s.handleLogout)
+
+	// Temporary single-service share redemption: /s/<raw_token>
+	mux.HandleFunc("/s/", s.handleShareRedeem)
+
+	// Per-service standalone PWA App Shell, manifest, and native app icons: /app/<slug>[/manifest.webmanifest|/icon-*.png]
+	mux.HandleFunc("/app/", s.handleAppShell)
+
+	// Gateway REST API & SSE endpoints (exact registration before /api/ proxy catch-all).
+	mux.HandleFunc("/api/events", s.requireAPI(s.handleAPIEvents))
+	mux.HandleFunc("/api/services", s.requireAPI(s.handleAPIServices))
+	mux.HandleFunc("/api/services/layout", s.requireAPI(s.handleAPIServicesLayout))
+	mux.HandleFunc("/api/services/test", s.requireAPI(s.handleAPIServicesTest))
+	mux.HandleFunc("/api/services/", s.handleAPIServicesSub)
+	mux.HandleFunc("/api/health", s.requireAPI(s.handleAPIHealth))
+	mux.HandleFunc("/api/stats", s.requireAPI(s.handleAPIStats))
+	mux.HandleFunc("/api/audit", s.requireAPI(s.handleAPIAudit))
+	mux.HandleFunc("/api/settings", s.requireAPI(s.handleAPISettings))
+	mux.HandleFunc("/api/tokens", s.requireAPI(s.handleAPITokens))
+	mux.HandleFunc("/api/tokens/", s.requireAPI(s.handleAPITokenByID))
+	mux.HandleFunc("/api/shares", s.requireAPI(s.handleAPIShares))
+	mux.HandleFunc("/api/shares/", s.requireAPI(s.handleAPIShareByID))
+	mux.HandleFunc("/api/sessions", s.requireAPI(s.handleAPISessions))
+	mux.HandleFunc("/api/sessions/", s.requireAPI(s.handleAPISessionByID))
+	mux.HandleFunc("/api/passkeys", s.requireAPI(s.handleAPIPasskeys))
+	mux.HandleFunc("/api/passkeys/begin", s.requireAPI(s.handleAPIPasskeyBegin))
+	mux.HandleFunc("/api/passkeys/finish", s.requireAPI(s.handleAPIPasskeyFinish))
+	mux.HandleFunc("/api/passkeys/", s.requireAPI(s.handleAPIPasskeyByID))
+	mux.HandleFunc("/api/backup/stats", s.requireAPI(s.handleAPIBackupStats))
+	mux.HandleFunc("/api/backup/config", s.requireAPI(s.handleAPIBackupConfig))
+	mux.HandleFunc("/api/backup/db", s.requireAPI(s.handleAPIBackupDB))
+	mux.HandleFunc("/api/system/ports", s.requireAPI(s.handleAPISystemPorts))
+	mux.HandleFunc("/api/system/qr", s.requireAPI(s.handleSystemQR))
+	mux.HandleFunc("/api/system/update-check", s.requireAPI(s.handleSystemUpdateCheck))
+	mux.HandleFunc("/api/push/config", s.requireAPI(s.handleAPIPushConfig))
+	mux.HandleFunc("/api/push/subscribe", s.requireAPI(s.handleAPIPushSubscribe))
+	mux.HandleFunc("/api/push/subscriptions/", s.requireAPI(s.handleAPIPushSubscriptionByID))
+	mux.HandleFunc("/api/push/test", s.requireAPI(s.handleAPIPushTest))
+	mux.HandleFunc("/api/push/notify", s.handleAPIPushNotify)
+	mux.HandleFunc("/api/account/password", s.requireAPI(s.handleAPIAccountPassword))
+	mux.HandleFunc("/api/account/revoke-sessions", s.requireAPI(s.handleAPIRevokeSessions))
+
+	// Unmatched /api/* -> forward to proxied backend (e.g. SPA calling /api/...)
+	mux.HandleFunc("/api/", s.handleFallbackAPIProxy)
+
+	// Primary prefix proxy route: /p/<service-path>/...
+	mux.HandleFunc("/p/", s.handlePrefixProxy)
+
+	// Root & catch-all dispatch.
+	mux.HandleFunc("/", s.handleRootOrFallback)
+
+	return s.withRecovery(mux)
+}
+
+func (s *Server) audit(action domain.AuditAction, target string, result domain.AuditResult, r *http.Request, detail string) {
+	ip := ""
+	if r != nil {
+		ip = s.auth.ClientIP(r)
+	}
+	if err := s.store.LogAudit(domain.AuditEvent{
+		Action: action,
+		Target: target,
+		Result: result,
+		IP:     ip,
+		Detail: detail,
+	}); err != nil {
+		log.Printf("[keyway] audit write error: %v", err)
+	}
+}
+
+func (s *Server) isSecure(r *http.Request) bool {
+	return s.auth.IsSecureRequest(r, s.router.Snapshot().Settings.PublicOrigin)
+}
+
+func (s *Server) forwardedProto(r *http.Request) string {
+	if s.isDirectLANRequest(r) {
+		if r.TLS != nil {
+			return "https"
+		}
+		return "http"
+	}
+	if orig := s.router.Snapshot().Settings.PublicOrigin; orig != "" {
+		if u, err := url.Parse(orig); err == nil && u.Scheme != "" {
+			return u.Scheme
+		}
+	}
+	if s.isSecure(r) {
+		return "https"
+	}
+	return "http"
+}
+
+func (s *Server) forwardedHost(r *http.Request) string {
+	if s.isDirectLANRequest(r) && strings.TrimSpace(r.Host) != "" {
+		return r.Host
+	}
+	if orig := s.router.Snapshot().Settings.PublicOrigin; orig != "" {
+		if u, err := url.Parse(orig); err == nil && u.Host != "" {
+			return u.Host
+		}
+	}
+	return r.Host
+}
+
+func validNextPath(next string) bool {
+	if next == "" {
+		return false
+	}
+	if strings.ContainsAny(next, "\r\n") {
+		return false
+	}
+	if strings.HasPrefix(next, "//") || !strings.HasPrefix(next, "/") {
+		return false
+	}
+	return next == "/" || strings.HasPrefix(next, domain.ProxyPrefix+"/") || strings.HasPrefix(next, "/app/")
+}

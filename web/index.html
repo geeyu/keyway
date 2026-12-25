@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="__KEYWAY_SITE_TITLE__" />
+  <title>__KEYWAY_PAGE_TITLE__</title>
+  <!--KEYWAY_HEAD_LINKS-->
+  <script>
+    (function(){
+      document.documentElement.classList.remove('dark');
+      document.documentElement.setAttribute('data-theme', 'light');
+    })();
+  </script>
+</head>
+<body class="antialiased selection:bg-blue-500/20">
+  <div id="root" vaul-drawer-wrapper=""></div>
+  <noscript><p style="padding:24px;font-family:system-ui">Keyway 控制台需要启用 JavaScript。</p></noscript>
+  <!--KEYWAY_BOOT_SCRIPT-->
+  <script type="module" src="/src/main.tsx"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function(){
+        navigator.serviceWorker.register('/sw.js').catch(function(){});
+      });
+    }
+  </script>
+</body>
+</html>
