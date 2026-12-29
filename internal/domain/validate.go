@@ -362,40 +362,53 @@ func PrepareNewService(existing []Service, svc Service, selfCheck HostCheckFunc)
 	if svc.Scheme == "" {
 		svc.Scheme = "http"
 	}
-	if svc.Scheme != "http" && svc.Scheme != "https" {
-		return svc, fmt.Errorf("%w: scheme must be http or https", ErrInvalidInput)
+	if svc.Scheme != "http" && svc.Scheme != "https" && svc.Scheme != SchemeStatic {
+		return svc, fmt.Errorf("%w: scheme must be http, https, or static", ErrInvalidInput)
 	}
 
-	svc.Host = strings.TrimSpace(svc.Host)
-	if svc.Host == "" {
-		svc.Host = "127.0.0.1"
-	}
-	if err := ValidateHost(svc.Host); err != nil {
-		return svc, err
-	}
-	if svc.Port < 1 || svc.Port > 65535 {
-		return svc, fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidInput)
-	}
-	if selfCheck != nil {
-		if err := selfCheck(svc.Host, svc.Port); err != nil {
+	if svc.Scheme == SchemeStatic {
+		bp, err := ValidateStaticBackendPath(svc.BackendPath)
+		if err != nil {
 			return svc, err
 		}
+		svc.BackendPath = bp
+		svc.Host = "local"
+		svc.Port = 0
+		svc.WebSocket = false
+		svc.PreserveHost = false
+		svc.InsecureSkipVerify = false
+		svc.HealthPath = ""
+	} else {
+		svc.Host = strings.TrimSpace(svc.Host)
+		if svc.Host == "" {
+			svc.Host = "127.0.0.1"
+		}
+		if err := ValidateHost(svc.Host); err != nil {
+			return svc, err
+		}
+		if svc.Port < 1 || svc.Port > 65535 {
+			return svc, fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidInput)
+		}
+		if selfCheck != nil {
+			if err := selfCheck(svc.Host, svc.Port); err != nil {
+				return svc, err
+			}
+		}
+		bp, err := ValidateBackendPath(svc.BackendPath)
+		if err != nil {
+			return svc, err
+		}
+		svc.BackendPath = bp
+
+		hp, err := ValidateBackendPath(svc.HealthPath)
+		if err != nil {
+			return svc, fmt.Errorf("%w: invalid health_path", ErrInvalidInput)
+		}
+		svc.HealthPath = hp
 	}
 	if svc.BWLimit < 0 {
 		return svc, fmt.Errorf("%w: bw_limit must be >= 0", ErrInvalidInput)
 	}
-
-	bp, err := ValidateBackendPath(svc.BackendPath)
-	if err != nil {
-		return svc, err
-	}
-	svc.BackendPath = bp
-
-	hp, err := ValidateBackendPath(svc.HealthPath)
-	if err != nil {
-		return svc, fmt.Errorf("%w: invalid health_path", ErrInvalidInput)
-	}
-	svc.HealthPath = hp
 
 	ic, err := ValidateServiceIcon(svc.Icon)
 	if err != nil {
@@ -502,23 +515,53 @@ func ApplyServicePatch(existing []Service, id string, patch ServicePatch, selfCh
 	}
 	if patch.Scheme != nil {
 		sc := strings.ToLower(strings.TrimSpace(*patch.Scheme))
-		if sc != "http" && sc != "https" {
-			return Service{}, fmt.Errorf("%w: scheme must be http or https", ErrInvalidInput)
+		if sc != "http" && sc != "https" && sc != SchemeStatic {
+			return Service{}, fmt.Errorf("%w: scheme must be http, https, or static", ErrInvalidInput)
 		}
 		next.Scheme = sc
 	}
-	if patch.Host != nil {
-		host := strings.TrimSpace(*patch.Host)
-		if err := ValidateHost(host); err != nil {
+	if next.Scheme == SchemeStatic {
+		if patch.BackendPath != nil {
+			bp, err := ValidateStaticBackendPath(*patch.BackendPath)
+			if err != nil {
+				return Service{}, err
+			}
+			next.BackendPath = bp
+		} else if _, err := ValidateStaticBackendPath(next.BackendPath); err != nil {
 			return Service{}, err
 		}
-		next.Host = host
-	}
-	if patch.Port != nil {
-		if *patch.Port < 1 || *patch.Port > 65535 {
-			return Service{}, fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidInput)
+		next.Host = "local"
+		next.Port = 0
+		next.WebSocket = false
+		next.HealthPath = ""
+	} else {
+		if patch.Host != nil {
+			host := strings.TrimSpace(*patch.Host)
+			if err := ValidateHost(host); err != nil {
+				return Service{}, err
+			}
+			next.Host = host
 		}
-		next.Port = *patch.Port
+		if patch.Port != nil {
+			if *patch.Port < 1 || *patch.Port > 65535 {
+				return Service{}, fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidInput)
+			}
+			next.Port = *patch.Port
+		}
+		if patch.BackendPath != nil {
+			bp, err := ValidateBackendPath(*patch.BackendPath)
+			if err != nil {
+				return Service{}, err
+			}
+			next.BackendPath = bp
+		}
+		if patch.HealthPath != nil {
+			hp, err := ValidateBackendPath(*patch.HealthPath)
+			if err != nil {
+				return Service{}, fmt.Errorf("%w: invalid health_path", ErrInvalidInput)
+			}
+			next.HealthPath = hp
+		}
 	}
 	if patch.Path != nil {
 		p := NormalizePath(*patch.Path)
@@ -529,20 +572,6 @@ func ApplyServicePatch(existing []Service, id string, patch ServicePatch, selfCh
 			return Service{}, fmt.Errorf("%w: service path %s is already in use", ErrConflict, p)
 		}
 		next.Path = p
-	}
-	if patch.BackendPath != nil {
-		bp, err := ValidateBackendPath(*patch.BackendPath)
-		if err != nil {
-			return Service{}, err
-		}
-		next.BackendPath = bp
-	}
-	if patch.HealthPath != nil {
-		hp, err := ValidateBackendPath(*patch.HealthPath)
-		if err != nil {
-			return Service{}, fmt.Errorf("%w: invalid health_path", ErrInvalidInput)
-		}
-		next.HealthPath = hp
 	}
 	if patch.Icon != nil {
 		ic, err := ValidateServiceIcon(*patch.Icon)
@@ -595,12 +624,37 @@ func ApplyServicePatch(existing []Service, id string, patch ServicePatch, selfCh
 		next.RootPaths = rps
 	}
 
-	if selfCheck != nil {
+	if selfCheck != nil && next.Scheme != SchemeStatic {
 		if err := selfCheck(next.Host, next.Port); err != nil {
 			return Service{}, err
 		}
 	}
 	return next, nil
+}
+
+// ValidateStaticBackendPath validates a local filesystem path for scheme="static" services.
+// Must be a non-empty, clean, non-root absolute path without traversal or control characters.
+func ValidateStaticBackendPath(raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return "", fmt.Errorf("%w: static service requires a local file or directory path", ErrInvalidInput)
+	}
+	if strings.ContainsAny(p, "\r\n\x00") {
+		return "", fmt.Errorf("%w: static path contains invalid characters", ErrInvalidInput)
+	}
+	if !strings.HasPrefix(p, "/") {
+		return "", fmt.Errorf("%w: static path must be an absolute path", ErrInvalidInput)
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return "", fmt.Errorf("%w: static path must not contain '..'", ErrInvalidInput)
+		}
+	}
+	trimmed := strings.TrimRight(p, "/")
+	if trimmed == "" {
+		return "", fmt.Errorf("%w: static path cannot be filesystem root '/'", ErrInvalidInput)
+	}
+	return trimmed, nil
 }
 
 func hasServiceID(list []Service, id string) bool {

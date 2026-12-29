@@ -69,6 +69,18 @@ func TestRewriteLocationAndJoinBackendPath(t *testing.T) {
 	if got := joinBackendPath("/report/index.html", "/"); got != "/report/index.html" {
 		t.Fatalf("joinBackendPath file root = %q", got)
 	}
+	if got := joinBackendPath("/reports/demo/", "/"); got != "/reports/demo/" {
+		t.Fatalf("joinBackendPath dir trailing slash = %q, want /reports/demo/", got)
+	}
+	if got := joinBackendPath("/reports/demo/", "/sub/"); got != "/reports/demo/sub/" {
+		t.Fatalf("joinBackendPath nested dir trailing slash = %q, want /reports/demo/sub/", got)
+	}
+	if got, ok := rewriteLocation("/reports/demo/login", "/reports/demo/", "/p/demo", "127.0.0.1:8899"); !ok || got != "/p/demo/login" {
+		t.Fatalf("rewriteLocation trailing-slash backendPath got %q ok=%v", got, ok)
+	}
+	if got, ok := rewriteLocation("/api/v10/foo", "/api/v1", "/p/app", "127.0.0.1:8888"); !ok || got != "/p/app/api/v10/foo" {
+		t.Fatalf("rewriteLocation prefix boundary got %q ok=%v", got, ok)
+	}
 }
 
 func TestBaseForPathPreservesFileFragmentAnchors(t *testing.T) {

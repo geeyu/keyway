@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -206,6 +207,17 @@ func (p *Prober) ProbeAll(ctx context.Context, services []domain.Service) map[st
 // TestConnectivity performs an on-demand TCP + HTTP diagnostic against a candidate
 // service configuration (used by the Service Modal "测试连接" button).
 func (p *Prober) TestConnectivity(ctx context.Context, svc domain.Service) domain.ConnectivityResult {
+	if svc.Scheme == domain.SchemeStatic {
+		info, err := os.Stat(svc.BackendPath)
+		if err != nil {
+			return domain.ConnectivityResult{Reachable: false, Error: "本地静态路径不存在: " + svc.BackendPath}
+		}
+		ct := "text/html"
+		if info.IsDir() {
+			ct = "inode/directory"
+		}
+		return domain.ConnectivityResult{Reachable: true, HTTPStatus: http.StatusOK, ContentType: ct}
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
@@ -429,11 +441,27 @@ func pickSafeRasterImageMIME(hdrCT, sniffCT string) string {
 }
 
 func (p *Prober) probeOne(ctx context.Context, svc domain.Service) domain.HealthState {
+	start := time.Now()
+	now := start.UTC()
+	if svc.Scheme == domain.SchemeStatic {
+		if _, err := os.Stat(svc.BackendPath); err != nil {
+			return domain.HealthState{
+				ServiceID: svc.ID,
+				Status:    "down",
+				CheckedAt: now,
+				Error:     "本地路径不存在",
+			}
+		}
+		return domain.HealthState{
+			ServiceID: svc.ID,
+			Status:    "up",
+			LatencyMs: 0,
+			CheckedAt: now,
+		}
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 
-	start := time.Now()
-	now := start.UTC()
 	addr := net.JoinHostPort(svc.Host, strconv.Itoa(svc.Port))
 
 	if svc.HealthPath == "" {

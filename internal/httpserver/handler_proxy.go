@@ -172,6 +172,10 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) proxyMatched(w http.ResponseWriter, r *http.Request, match *router.Match, ssoUser string, dropOrigin bool, shareScope string, isWS bool) {
+	if match.Service.Scheme == domain.SchemeStatic {
+		s.serveStaticService(w, r, match)
+		return
+	}
 	snap := s.router.Snapshot()
 	fc := proxy.ForwardContext{
 		Prefix:      match.Prefix,

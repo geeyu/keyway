@@ -36,8 +36,8 @@ Usage:
   keyway init [flags]              Initialize owner password & TOTP in SQLite
   keyway passwd [flags]            Reset owner password in SQLite (revokes sessions)
   keyway 2fa-reset [flags]         Reset TOTP in SQLite (next login forces re-enroll)
-  keyway service <subcommand>      Manage proxied services (list | add | update | rm)
-  keyway share <subcommand>        Manage temporary share links (list | create | check | revoke)
+  keyway service <subcommand>      Manage proxied/static services (list | add | update | rm)
+  keyway share <target|subcmd>     Unified sharing: URL, port, local file/dir, service, list, check, verify, revoke, clean
   keyway token <subcommand>        Manage scoped access tokens (list | create | revoke)
   keyway ports [flags]             List active local listening TCP ports on this host
   keyway notify [flags]            Send a Web Push notification to all subscribed devices
@@ -307,8 +307,12 @@ func runServiceCmd(args []string) error {
 			if len(s.RootPaths) > 0 {
 				flags = append(flags, "root:"+strings.Join(s.RootPaths, ","))
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s://%s:%d%s\t/p%s/\t%s\t%s\n",
-				s.ID, s.Name, s.EffectiveAccessMode(), s.Scheme, s.Host, s.Port, s.BackendPath, s.Path, s.Category, strings.Join(flags, ","))
+			target := fmt.Sprintf("%s://%s:%d%s", s.Scheme, s.Host, s.Port, s.BackendPath)
+			if s.Scheme == domain.SchemeStatic {
+				target = "static:" + s.BackendPath
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t/p%s/\t%s\t%s\n",
+				s.ID, s.Name, s.EffectiveAccessMode(), target, s.Path, s.Category, strings.Join(flags, ","))
 		}
 		return tw.Flush()
 
@@ -317,9 +321,10 @@ func runServiceCmd(args []string) error {
 		dataDir := fs.String("data-dir", defaultDataDir(), "Data directory")
 		name := fs.String("name", "", "Service display name (required)")
 		desc := fs.String("description", "", "Description")
-		scheme := fs.String("scheme", "http", "Backend scheme (http or https)")
+		scheme := fs.String("scheme", "http", "Backend scheme (http, https, or static)")
 		host := fs.String("host", "127.0.0.1", "Backend host (loopback or private IP/hostname)")
-		port := fs.Int("port", 0, "Backend port 1-65535 (required)")
+		port := fs.Int("port", 0, "Backend port 1-65535 (required for http/https)")
+		staticPath := fs.String("static", "", "Host a local file or directory directly via Keyway (sets --scheme static)")
 		path := fs.String("path", "", "Gateway path slug (e.g. /jupyter; auto-generated if empty)")
 		backendPath := fs.String("backend-path", "", "Backend base path or entry HTML file")
 		category := fs.String("category", "", "Category group")
@@ -344,6 +349,19 @@ func runServiceCmd(args []string) error {
 					rps = append(rps, p)
 				}
 			}
+		}
+
+		if strings.TrimSpace(*staticPath) != "" {
+			absStatic, err := filepath.Abs(strings.TrimSpace(*staticPath))
+			if err != nil {
+				return err
+			}
+			if _, err := os.Stat(absStatic); err != nil {
+				return fmt.Errorf("static path not found: %w", err)
+			}
+			*scheme = domain.SchemeStatic
+			*backendPath = absStatic
+			*ws = false
 		}
 
 		st, err := storage.Open(*dataDir)

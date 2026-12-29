@@ -128,26 +128,33 @@ keyway expose 3000 --path /demo --keep
 
 ---
 
-## 4. Scoped Guest Share Links (`/s/<token>`)
+## 4. Unified Sharing CLI (`keyway share`)
 
-Guest links grant shell-less, read/browse access to a **single service** — or even a **single report file / subdirectory** — without exposing your Keyway dashboard or any other service.
+`keyway share` is the single native Go command for sharing **anything** through Keyway — internal URLs, local ports, local static files/directories, or registered services/subpaths — either as a time-limited shell-less guest link (`/s/<token>`) or as a permanent `--public` URL (`/p/<slug>/...`).
 
-- `--service` accepts either the **service ID** (`report-hub`) or its **proxy path slug** (`reports` / `/reports`).
-- `keyway share create` runs a **backend pre-flight probe** by default: it fails fast on `404`/unreachable targets and **auto-appends a trailing `/`** when a directory path redirects to `<path>/` (so nested assets never hit `403`). Pass `--no-check` only when creating a share ahead of backend startup.
-- `keyway share check <share-id | share-url | kws_token>` verifies expiry, remaining uses, and backend `2xx` health **without consuming `max_uses`**.
-- `keyway remote ...` auto-detects when executed on the gateway server itself (local `keyway.db` present and no `~/.config/keyway/remote.json`) and runs locally without SSH.
+- **Smart auto-detect**: `keyway share <target>` automatically classifies internal URLs (`http://127.0.0.1:8899/foo/`), ports (`:5173`), local files/directories (`./report.html`, `./dist/`), and registered services (`reports/my-report/`).
+- **Native static hosting (`scheme=static`)**: `keyway share ./dist/` or `keyway service add --static ./dist --path /docs` hosts local files/folders directly inside Keyway (with Range `206` streaming, symlink-escape protection, `AccessMode`, and `/s/` auth — zero external HTTP server required).
+- **Pre-flight probe & live verification**: automatically resolves service ID or path slug, normalizes directory trailing `/` when upstream redirects, fails fast on `404`, and verifies the resulting URL via Go `net/http` Cookie Jar (skipping consumption when `--max-uses > 0`).
+- **Auto-local fallback**: running `keyway remote ...` directly on the gateway host (local `keyway.db` present, no `~/.config/keyway/remote.json`) automatically executes locally without SSH.
 
 ```bash
-# Share an entire service for 24 hours, max 10 redemptions
-keyway share create --service reports --name "Q1 Review" --ttl 24h --max-uses 10
+# Smart auto-detect examples
+keyway share http://127.0.0.1:8899/q1-report/ --ttl 168h          # Reuse matching service + mint & verify /s/
+keyway share http://10.0.0.5:3000/demo --slug demo --public       # Convert internal URL into a permanent public URL
+keyway share ./showcase/ --slug my-report --ttl 168h              # Native static host + mint & verify /s/
+keyway share :5173 --ttl 1h                                       # Local port (loopback on server / SSH tunnel on laptop)
+keyway share reports/q1-report/ --ttl 48h                         # Registered service subpath
 
-# Share ONLY a specific directory or HTML file inside the service (auto-normalizes directory trailing slash)
-keyway share create --service reports --path /2026-q1/ --ttl 48h --allow-ws=false --json
-
-# Inspect active shares (shows TARGET PATH column) & verify a link without consuming max_uses
-keyway share list [--service reports] [--json]
-keyway share check https://gateway.example.com/s/kws_...
-keyway share revoke <share-id>
+# Explicit subcommands & lifecycle management
+keyway share url     http://127.0.0.1:3000/page [--slug /demo] [--public | --ttl 24h] [--json]
+keyway share file    ./dist/                    [--slug /docs] [--public | --ttl 168h] [--json]
+keyway share port    5173                       [--slug /dev]  [--public | --ttl 1h]   [--json]
+keyway share service reports --path /2026-q1/   [--ttl 48h]    [--max-uses 10]         [--json]
+keyway share list    [--service reports] [--json]
+keyway share check   <share-id | share-url | kws_token> [--json]  # Non-destructive (0 max_uses consumed)
+keyway share verify  https://gateway.example.com/s/kws_... [sub/asset.png ...]
+keyway share revoke  <share-id>
+keyway share clean                                                # Prune expired & exhausted shares
 ```
 
 ---

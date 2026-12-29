@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -149,4 +150,85 @@ func TestShouldRunLocallyOnGatewayHost(t *testing.T) {
 	if !strings.HasSuffix(filepath.Join(tmp, "keyway.db"), "keyway.db") {
 		t.Fatal("sanity")
 	}
+}
+
+func TestUnifiedShareFileURLCleanAndVerify(t *testing.T) {
+	dataDir := t.TempDir()
+	st, err := storage.Open(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+
+	// 1. Native static file share (no external server!)
+	tmpFile := filepath.Join(t.TempDir(), "demo-report.html")
+	if err := writeTestFile(tmpFile, "<h1>Demo</h1>"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runShareCmd([]string{"--data-dir", dataDir, "--no-verify", "--ttl", "1h", "--slug", "demo-doc", tmpFile}); err != nil {
+		t.Fatalf("smart share file failed: %v", err)
+	}
+
+	st2, err := storage.Open(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+
+	svc, err := st2.ResolveService("demo-doc")
+	if err != nil || svc == nil || svc.Scheme != domain.SchemeStatic || svc.BackendPath != tmpFile {
+		t.Fatalf("expected static service pointing to %s, got %+v err=%v", tmpFile, svc, err)
+	}
+
+	// 2. Internal URL -> auto-creates route with --public
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("internal-app-ok"))
+	}))
+	defer ts.Close()
+	if err := runShareCmd([]string{"--data-dir", dataDir, "--no-verify", "--public", "--slug", "pub-demo", ts.URL + "/page"}); err != nil {
+		t.Fatalf("smart share internal URL --public failed: %v", err)
+	}
+	pubSvc, err := st2.ResolveService("pub-demo")
+	if err != nil || pubSvc == nil || pubSvc.EffectiveAccessMode() != domain.AccessPublic || pubSvc.BackendPath != "/page" {
+		t.Fatalf("expected narrow public service on /page, got %+v err=%v", pubSvc, err)
+	}
+
+	// 3. Native Go verifyPublicHTTP checks 200 and rejects 403/404
+	verifySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ok/":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("<html>ok</html>"))
+		case "/ok/sub/a.txt":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("asset"))
+		default:
+			http.Error(w, "当前临时分享会话无权访问此路径", http.StatusForbidden)
+		}
+	}))
+	defer verifySrv.Close()
+	if err := verifyPublicHTTP(verifySrv.URL+"/ok/", []string{"sub/a.txt"}); err != nil {
+		t.Fatalf("verifyPublicHTTP positive failed: %v", err)
+	}
+	if err := verifyPublicHTTP(verifySrv.URL+"/blocked/", nil); err == nil {
+		t.Fatalf("verifyPublicHTTP must fail on 403")
+	}
+
+	// 4. PruneShareLinks cleans exhausted shares
+	link, raw, err := st2.CreateShareLinkWithPath(svc.ID, "Exhaust", "", false, 1, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st2.RedeemShareLink(raw); err != nil {
+		t.Fatal(err)
+	}
+	pruned, err := st2.PruneShareLinks()
+	if err != nil || pruned < 1 {
+		t.Fatalf("expected >=1 pruned share, got %d err=%v (id=%s)", pruned, err, link.ID)
+	}
+}
+
+func writeTestFile(p, content string) error {
+	return os.WriteFile(p, []byte(content), 0644)
 }

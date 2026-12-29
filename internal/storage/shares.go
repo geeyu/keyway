@@ -306,3 +306,17 @@ func (s *Store) RevokeShareLink(id string) error {
 	}
 	return nil
 }
+
+// PruneShareLinks deletes all expired or exhausted share links from SQLite and returns the count removed.
+func (s *Store) PruneShareLinks() (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := s.db.Exec(`
+		DELETE FROM share_links
+		WHERE expires_at <= ? OR (max_uses > 0 AND used_count >= max_uses)`, now)
+	if err != nil {
+		return 0, fmt.Errorf("prune share links: %w", err)
+	}
+	return res.RowsAffected()
+}

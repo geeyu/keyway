@@ -69,6 +69,49 @@ func (s *Store) ResolveService(idOrPath string) (*domain.Service, error) {
 	return &svc, nil
 }
 
+// FindServiceByBackend locates an existing service matching scheme/host/port (for http/https)
+// or scheme="static" + backendPath. Used by `keyway share url|port|file` to reuse existing
+// routes cleanly instead of creating duplicates.
+func (s *Store) FindServiceByBackend(scheme, host string, port int, backendPath string) (*domain.Service, error) {
+	svcs, err := s.ListServices()
+	if err != nil {
+		return nil, err
+	}
+	sc := strings.ToLower(strings.TrimSpace(scheme))
+	if sc == "" {
+		sc = "http"
+	}
+	if sc == domain.SchemeStatic {
+		want := strings.TrimRight(strings.TrimSpace(backendPath), "/")
+		for i := range svcs {
+			if svcs[i].Scheme == domain.SchemeStatic && strings.TrimRight(svcs[i].BackendPath, "/") == want {
+				cp := svcs[i]
+				return &cp, nil
+			}
+		}
+		return nil, nil
+	}
+
+	h := strings.ToLower(strings.TrimSpace(host))
+	isLoopback := h == "127.0.0.1" || h == "localhost" || h == "::1"
+	for i := range svcs {
+		if svcs[i].Scheme != sc || svcs[i].Port != port {
+			continue
+		}
+		sh := strings.ToLower(strings.TrimSpace(svcs[i].Host))
+		hostMatch := sh == h || (isLoopback && (sh == "127.0.0.1" || sh == "localhost" || sh == "::1"))
+		if !hostMatch {
+			continue
+		}
+		// Prefer service with empty backend_path (root mount) or prefix match.
+		if svcs[i].BackendPath == "" || strings.HasPrefix(backendPath, svcs[i].BackendPath) {
+			cp := svcs[i]
+			return &cp, nil
+		}
+	}
+	return nil, nil
+}
+
 // AddService validates, assigns ID/path/sort_order, and inserts a service in a transaction.
 func (s *Store) AddService(svc domain.Service, selfCheck domain.HostCheckFunc) (domain.Service, error) {
 	s.mu.Lock()

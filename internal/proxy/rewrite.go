@@ -46,7 +46,7 @@ func BaseForPath(prefix, remaining string) string {
 }
 
 // joinBackendPath maps the frontend remaining path onto an optional backend_path
-// (supporting both directory prefixes and single HTML entry files).
+// (supporting directory prefixes with or without trailing slash and single entry files).
 func joinBackendPath(backendPath, remainingPath string) string {
 	backendPath = strings.TrimSpace(backendPath)
 	if backendPath == "" || backendPath == "/" {
@@ -58,14 +58,24 @@ func joinBackendPath(backendPath, remainingPath string) string {
 	if !strings.HasPrefix(backendPath, "/") {
 		backendPath = "/" + backendPath
 	}
+	hasTrailingSlash := strings.HasSuffix(backendPath, "/")
+	isFileBase := !hasTrailingSlash && strings.Contains(pathpkg.Base(backendPath), ".")
 	if remainingPath == "" || remainingPath == "/" {
-		return pathpkg.Clean(backendPath)
+		cleaned := pathpkg.Clean(backendPath)
+		if hasTrailingSlash && cleaned != "/" {
+			return cleaned + "/"
+		}
+		return cleaned
 	}
 	base := backendPath
-	if !strings.HasSuffix(backendPath, "/") && strings.Contains(pathpkg.Base(backendPath), ".") {
+	if isFileBase {
 		base = pathpkg.Dir(backendPath)
 	}
-	return pathpkg.Join(base, remainingPath)
+	joined := pathpkg.Join(base, remainingPath)
+	if strings.HasSuffix(remainingPath, "/") && joined != "/" && !strings.HasSuffix(joined, "/") {
+		joined += "/"
+	}
+	return joined
 }
 
 // rewriteLocation rewrites backend redirects so browsers remain under the /p/<svc> prefix.
@@ -89,8 +99,9 @@ func rewriteLocation(loc, backendPath, prefix, backendHost string) (string, bool
 	if !strings.HasPrefix(loc, "/") || strings.HasPrefix(loc, "//") {
 		return loc, false
 	}
-	if backendPath != "" && strings.HasPrefix(loc, backendPath) {
-		loc = strings.TrimPrefix(loc, backendPath)
+	bp := strings.TrimRight(strings.TrimSpace(backendPath), "/")
+	if bp != "" && (loc == bp || strings.HasPrefix(loc, bp+"/")) {
+		loc = strings.TrimPrefix(loc, bp)
 		if loc == "" {
 			loc = "/"
 		}

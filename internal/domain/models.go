@@ -35,6 +35,10 @@ func (o Owner) Has2FA() bool {
 // AccessMode defines who can reach a proxied service.
 type AccessMode string
 
+// SchemeStatic marks a service backed directly by a local static file or directory
+// hosted natively inside Keyway (no upstream TCP dial required).
+const SchemeStatic = "static"
+
 const (
 	// AccessPrivate requires gateway owner authentication (session/Passkey/TOTP),
 	// a scoped proxy access token, or a valid temporary share link.
