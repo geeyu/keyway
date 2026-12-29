@@ -65,6 +65,9 @@ func runTokenCmd(args []string) error {
 		if err := fs.Parse(rest); err != nil {
 			return err
 		}
+		if err := domain.ValidateTokenExpireDays(*expireDays); err != nil {
+			return err
+		}
 		var exp *time.Time
 		if *expireDays > 0 {
 			t := time.Now().UTC().AddDate(0, 0, *expireDays)

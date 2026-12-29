@@ -157,7 +157,7 @@ func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostChe
 		if _, err := rand.Read(rawBytes); err != nil {
 			return domain.ShareLink{}, "", err
 		}
-		rawKey = "kws_" + hex.EncodeToString(rawBytes)
+		rawKey = domain.ShareKeyPrefix + hex.EncodeToString(rawBytes)
 		gate = domain.ShareGateSecret
 	}
 	var passcodeHash string
@@ -182,13 +182,19 @@ func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostChe
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	tx, err := s.db.Begin()
+	if err != nil {
+		return domain.ShareLink{}, "", err
+	}
+	defer tx.Rollback()
+
 	if targetType == domain.ShareTargetService {
 		var (
 			svcPath    string
 			accessMode string
 			noAuth     int
 		)
-		err := s.db.QueryRow(`SELECT path, access_mode, no_auth FROM services WHERE id = ?`, serviceID).Scan(&svcPath, &accessMode, &noAuth)
+		err := tx.QueryRow(`SELECT path, access_mode, no_auth FROM services WHERE id = ?`, serviceID).Scan(&svcPath, &accessMode, &noAuth)
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.ShareLink{}, "", fmt.Errorf("%w: service %s", domain.ErrNotFound, serviceID)
 		}
@@ -206,18 +212,36 @@ func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostChe
 		targetPath = normPath
 	}
 
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339)
+
 	if slug != "" {
-		var existingID string
-		err := s.db.QueryRow(`SELECT id FROM share_links WHERE slug = ? OR token_hash = ?`, slug, keyHash).Scan(&existingID)
+		var (
+			existingID  string
+			existingExp string
+			existingMax int
+			existingUse int
+		)
+		err := tx.QueryRow(
+			`SELECT id, expires_at, max_uses, used_count FROM share_links WHERE slug = ? OR token_hash = ?`,
+			slug, keyHash,
+		).Scan(&existingID, &existingExp, &existingMax, &existingUse)
 		if err == nil && existingID != "" {
-			return domain.ShareLink{}, "", fmt.Errorf("%w: share slug %q is already in use", domain.ErrConflict, slug)
-		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			// Automatically reclaim slug if the occupying share is already expired or exhausted.
+			expired := existingExp != "" && existingExp <= nowStr
+			exhausted := existingMax > 0 && existingUse >= existingMax
+			if expired || exhausted {
+				if _, derr := tx.Exec(`DELETE FROM share_links WHERE id = ?`, existingID); derr != nil {
+					return domain.ShareLink{}, "", fmt.Errorf("reclaim expired share slug: %w", derr)
+				}
+			} else {
+				return domain.ShareLink{}, "", fmt.Errorf("%w: share slug %q is already in use", domain.ErrConflict, slug)
+			}
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return domain.ShareLink{}, "", err
 		}
 	}
 
-	now := time.Now().UTC()
 	var expPtr *time.Time
 	expStr := ""
 	if in.TTL > 0 {
@@ -227,7 +251,7 @@ func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostChe
 	}
 
 	link := domain.ShareLink{
-		ID:           "sh_" + hex.EncodeToString(idBytes),
+		ID:           domain.ShareIDPrefix + hex.EncodeToString(idBytes),
 		Name:         name,
 		Slug:         slug,
 		TargetType:   targetType,
@@ -247,17 +271,23 @@ func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostChe
 		CreatedAt:    now,
 	}
 
-	_, err = s.db.Exec(`
+	_, err = tx.Exec(`
 		INSERT INTO share_links (
 			id, name, slug, target_type, service_id, target_path, target_url,
 			network, gate, capability, token_hash, passcode_hash, max_uses, used_count, expires_at, created_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
 		link.ID, link.Name, link.Slug, string(link.TargetType), link.ServiceID, link.TargetPath, link.TargetURL,
 		string(link.Network), string(link.Gate), string(link.Capability),
-		link.TokenHash, link.PasscodeHash, link.MaxUses, expStr, now.Format(time.RFC3339),
+		link.TokenHash, link.PasscodeHash, link.MaxUses, expStr, nowStr,
 	)
 	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return domain.ShareLink{}, "", fmt.Errorf("%w: share slug %q is already in use", domain.ErrConflict, slug)
+		}
 		return domain.ShareLink{}, "", fmt.Errorf("insert share_link: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.ShareLink{}, "", err
 	}
 	return link, rawKey, nil
 }

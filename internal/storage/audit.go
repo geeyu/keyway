@@ -29,7 +29,7 @@ func (s *Store) LogAudit(ev domain.AuditEvent) error {
 	_, err := s.db.Exec(`
 		INSERT INTO audit_events (ts, action, target, result, ip, detail)
 		VALUES (?, ?, ?, ?, ?, ?)`,
-		ev.Time.UTC().Format(time.RFC3339Nano),
+		ev.Time.UTC().Format(auditTimeLayout),
 		string(ev.Action), ev.Target, string(ev.Result), ev.IP, ev.Detail,
 	)
 	if err != nil {
@@ -69,7 +69,7 @@ func (s *Store) QueryAudit(q domain.AuditQuery) ([]domain.AuditEvent, int, error
 	}
 	if !q.Since.IsZero() {
 		conds = append(conds, `ts >= ?`)
-		args = append(args, q.Since.UTC().Format(time.RFC3339Nano))
+		args = append(args, q.Since.UTC().Format(auditTimeLayout))
 	}
 	if search := strings.ToLower(strings.TrimSpace(q.Search)); search != "" {
 		like := "%" + search + "%"

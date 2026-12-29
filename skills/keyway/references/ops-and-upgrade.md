@@ -101,7 +101,7 @@ curl -fsS http://127.0.0.1:1314/_/healthz && echo ""
 
 ## 4. Scoped Access Tokens (Non-Browser CLI, WebSocket & Webhook)
 
-Keyway **never allows anonymous WebSocket connections** — even when a service uses `--access public` or `--root-paths`. Issue a service-scoped Access Token for scripts, mobile apps, or WebSocket clients:
+Keyway **never allows anonymous WebSocket connections on public origins** — even when a service uses `--access public` or `--root-paths`. Issue a service-scoped Access Token for scripts, mobile apps, or WebSocket clients:
 
 ```bash
 # Scoped to a single service, expires in 90 days

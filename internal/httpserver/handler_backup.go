@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/geeyu/keyway/internal/domain"
@@ -74,14 +75,13 @@ func (s *Server) handleAPIBackupDB(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	tmp, err := os.CreateTemp("", "keyway-snap-*.db")
+	tmpDir, err := os.MkdirTemp("", "keyway-snap-*")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "创建临时备份文件失败"})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "创建临时备份目录失败"})
 		return
 	}
-	tmpPath := tmp.Name()
-	_ = tmp.Close()
-	defer os.Remove(tmpPath)
+	defer os.RemoveAll(tmpDir)
+	tmpPath := filepath.Join(tmpDir, "snapshot.db")
 
 	if err := s.store.ExportSQLiteSnapshot(tmpPath); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "生成 SQLite 备份快照失败"})
@@ -95,14 +95,18 @@ func (s *Server) handleAPIBackupDB(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 
 	fi, _ := f.Stat()
-	s.audit(domain.ActionBackupExported, "keyway.db", domain.ResultOK, r, fmt.Sprintf("%d bytes", fi.Size()))
+	var size int64
+	if fi != nil {
+		size = fi.Size()
+	}
+	s.audit(domain.ActionBackupExported, "keyway.db", domain.ResultOK, r, fmt.Sprintf("%d bytes", size))
 
 	fname := fmt.Sprintf("keyway-backup-%s.db", time.Now().UTC().Format("20060102-150405"))
 	w.Header().Set("Content-Type", "application/vnd.sqlite3")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+fname+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	if fi != nil {
-		w.Header().Set("Content-Length", fmt.Sprintf("%d", fi.Size()))
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", size))
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, f)

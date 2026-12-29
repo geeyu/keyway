@@ -45,9 +45,6 @@ func (s *Store) CreateSession(sessionVersion int64, ip, userAgent, deviceLabel s
 	if err != nil {
 		return domain.Session{}, fmt.Errorf("insert session: %w", err)
 	}
-	// Best-effort cleanup of stale expired/revoked sessions (>30 days old).
-	cutoff := now.Add(-30 * 24 * time.Hour).Format(time.RFC3339)
-	_, _ = s.db.Exec(`DELETE FROM sessions WHERE expires_at < ? OR (revoked_at != '' AND revoked_at < ?)`, cutoff, cutoff)
 	return sess, nil
 }
 

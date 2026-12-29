@@ -69,19 +69,17 @@ func (s *Server) handleAppShell(w http.ResponseWriter, r *http.Request) {
 
 	directLAN := s.isDirectLANRequest(r)
 	mode := target.EffectiveAccessMode()
+	sess := s.currentSession(r)
+	authedBySession := sess.Valid
+	decision := target.Authorize(authedBySession, directLAN, false)
 
 	// Hard isolation for lan_only services via public edge.
-	if mode == domain.AccessLANOnly && !directLAN {
+	if decision == domain.AccessForbiddenLAN {
 		setGatewaySecurityHeaders(w)
 		http.Error(w, "该应用已设为「仅限内网 / 组网访问」，禁止通过公网域名访问", http.StatusForbidden)
 		return
 	}
-
-	sess := s.currentSession(r)
-	authedBySession := sess.Valid
-	canAccess := authedBySession ||
-		mode == domain.AccessPublic ||
-		((mode == domain.AccessLAN || mode == domain.AccessLANOnly) && directLAN)
+	canAccess := decision == domain.AccessAllow
 
 	// Sub-resources (manifest & icons): for unauthenticated private apps return
 	// generic Keyway fallback without leaking private service names.

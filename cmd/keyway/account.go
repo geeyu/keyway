@@ -104,7 +104,6 @@ func runPasswd(args []string) error {
 	if _, err := st.UpdateOwnerPassword(hash); err != nil {
 		return err
 	}
-	_ = st.ClearTrackedSessions()
 	_ = st.LogAudit(domain.AuditEvent{
 		Action: domain.ActionPasswordChanged,
 		Target: owner.Username,
@@ -138,7 +137,6 @@ func run2FAReset(args []string) error {
 	if _, err := st.UpdateOwnerTOTP("", true); err != nil {
 		return err
 	}
-	_ = st.ClearTrackedSessions()
 	_ = st.LogAudit(domain.AuditEvent{
 		Action: domain.ActionTwoFAReset,
 		Target: owner.Username,
@@ -158,8 +156,8 @@ func promptNewPassword() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if len(pw) < domain.MinPasswordLen {
-		return "", fmt.Errorf("password must be at least %d characters", domain.MinPasswordLen)
+	if err := domain.ValidatePassword(pw); err != nil {
+		return "", err
 	}
 	confirm, err := readPasswordLine("Confirm password: ")
 	if err != nil {

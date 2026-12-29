@@ -34,10 +34,10 @@ type SessionResult struct {
 type Authenticator struct {
 	secret string
 
-	mu           sync.RWMutex
-	sessionTTL   int
-	trustedProxy *net.IPNet
-	totpUsed     map[string]uint64 // secret -> highest accepted TOTP counter (anti-replay)
+	mu             sync.RWMutex
+	sessionTTL     int
+	trustedProxies []*net.IPNet
+	totpUsed       map[string]uint64 // secret -> highest accepted TOTP counter (anti-replay)
 }
 
 // New creates an instance-scoped Authenticator.
@@ -54,19 +54,22 @@ func New(secret string, sessionTTL int, trustedProxyCIDR string) *Authenticator 
 	return a
 }
 
-// UpdateConfig hot-updates session TTL and trusted proxy CIDR.
+// UpdateConfig hot-updates session TTL and comma-separated trusted proxy CIDRs.
 func (a *Authenticator) UpdateConfig(sessionTTL int, trustedProxyCIDR string) {
-	var parsed *net.IPNet
-	cidr := strings.TrimSpace(trustedProxyCIDR)
-	if cidr != "" {
+	var parsed []*net.IPNet
+	for _, part := range strings.Split(trustedProxyCIDR, ",") {
+		cidr := strings.TrimSpace(part)
+		if cidr == "" {
+			continue
+		}
 		if _, ipnet, err := net.ParseCIDR(cidr); err == nil {
-			parsed = ipnet
+			parsed = append(parsed, ipnet)
 		} else if ip := net.ParseIP(cidr); ip != nil {
 			bits := 32
 			if ip.To4() == nil {
 				bits = 128
 			}
-			parsed = &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)}
+			parsed = append(parsed, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
 		}
 	}
 
@@ -74,7 +77,7 @@ func (a *Authenticator) UpdateConfig(sessionTTL int, trustedProxyCIDR string) {
 	if sessionTTL > 0 {
 		a.sessionTTL = sessionTTL
 	}
-	a.trustedProxy = parsed
+	a.trustedProxies = parsed
 	a.mu.Unlock()
 }
 

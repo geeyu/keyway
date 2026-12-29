@@ -559,14 +559,14 @@ func TestSQLitePreMigrationBackup(t *testing.T) {
 	}
 	_ = rawDB.Close()
 
-	// Opening via storage.Open must create keyway.db.pre-v6.bak BEFORE migrating.
+	// Opening via storage.Open must create keyway.db.pre-v<SchemaVersion>.bak BEFORE migrating.
 	st, err := storage.Open(dir)
 	if err != nil {
 		t.Fatalf("storage.Open: %v", err)
 	}
 	_ = st.Close()
 
-	bakPath := dbPath + ".pre-v6.bak"
+	bakPath := fmt.Sprintf("%s.pre-v%d.bak", dbPath, storage.SchemaVersion)
 	fi, err := os.Stat(bakPath)
 	if err != nil {
 		t.Fatalf("expected pre-migration backup %s: %v", bakPath, err)

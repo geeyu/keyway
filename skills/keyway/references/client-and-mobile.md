@@ -31,14 +31,15 @@ keyway service add \
 | Mode | Direct LAN / Mesh (`10.x`, `192.168.x`, `100.64.0.0/10`) | Public / Proxy Origin (`X-Forwarded-For`) | WebSocket Upgrade |
 | --- | --- | --- | --- |
 | `private` *(default)* | Owner login required | Owner login required | Session or Access Token |
-| `lan` | Passwordless | Owner login required | Session or Access Token |
-| `lan_only` | Passwordless | Blocked (`403 Forbidden`) | Session or Access Token |
-| `public` | Passwordless HTTP | Passwordless HTTP | **Still requires Session or Access Token** |
+| `lan` | Passwordless (HTTP + WS) | Owner login required | Direct LAN or Session / Access Token |
+| `lan_only` | Passwordless (HTTP + WS) | Blocked (`403 Forbidden`) | Direct LAN only (Public blocked) |
+| `public` | Passwordless (HTTP + WS) | Passwordless HTTP | **Public edge still requires Session or Access Token** |
 
 ### Common Optional Service Flags
 
 | Use Case | Flag(s) | Notes |
 | --- | --- | --- |
+| Native static dir / file hosting | `--static /var/www/docs` | Zero external process; Go-native read-only static hosting (sets `scheme=static`) |
 | Built-in icon | `--icon preset:code` | Supports built-in icons; empty auto-fetches favicon; `none` uses monogram |
 | Single HTML report / static entry | `--websocket=false --backend-path /report.html` | Sub-assets resolve relative to the HTML file directory |
 | Backend mounted on a subpath | `--backend-path /api/v1` | `/p/<slug>/x` forwards to `/api/v1/x` |
@@ -93,7 +94,8 @@ keyway remote ls                                                # List registere
 keyway remote add --name "Docs" --port 8080 --path /docs --access lan
 keyway remote update --id docs --port 8081
 keyway remote rm docs
-keyway remote share create --service docs --ttl 2h --max-uses 10
+keyway remote share docs/report.html --ttl 2h --max-uses 5
+keyway remote share http://127.0.0.1:8899/dash --slug dash --permanent
 keyway remote notify --title "Build Green" --body "Ready to test" --url "/_/app/docs"
 keyway remote upgrade                                           # Upgrade server remotely
 ```
@@ -119,7 +121,7 @@ keyway expose 3000 --path /dev --access lan
 # LAN/mesh only (public internet receives 403)
 keyway expose 8080 --path /internal --access lan_only
 
-# Private + automatically mint a 1-hour guest share link (/s/<token>)
+# Private + automatically mint a 1-hour guest share link (/s/<key>/)
 keyway expose 3000 --path /preview --share 1h --max-uses 5
 
 # Keep route registered even after closing tunnel

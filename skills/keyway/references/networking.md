@@ -52,7 +52,7 @@ KEYWAY_PUBLIC_ORIGIN="https://my-server.tailnet-abc.ts.net"
 KEYWAY_TRUSTED_PROXY="127.0.0.1/32,::1/128"
 ```
 
-> **Optional public sharing**: If you later want external guests without Tailscale to open `/s/<token>` links, you can switch to `tailscale funnel --bg 1314` (only after reviewing which services use `--access public` vs `private`/`lan_only`).
+> **Optional public sharing**: If you later want external guests without Tailscale to open `/s/<key>/` links, you can switch to `tailscale funnel --bg 1314` (only after reviewing which services use `--access public` vs `private`/`lan_only`).
 
 ---
 
@@ -68,13 +68,13 @@ Ideal when you want instant P2P/relay connectivity inside mainland China with ze
 ### Why Keyway Works Out of the Box with NodeBaby
 - Keyway natively recognizes RFC1918 LAN ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) **and** RFC6598 CGNAT (`100.64.0.0/10`, used by NodeBaby, Tailscale, and ZeroTier).
 - Services mounted with `--access lan` or `--access lan_only` open password-free over `100.64.0.5:1314` while blocking or challenging external traffic.
-- **Tip**: Pair NodeBaby (fast direct LAN/mesh access via `http://100.64.0.5:1314`) with Option C or Option D (HTTPS `public_origin`) if you also want FaceID Passkey, iOS Web Push, and guest `/s/<token>` links!
+- **Tip**: Pair NodeBaby (fast direct LAN/mesh access via `http://100.64.0.5:1314`) with Option C or Option D (HTTPS `public_origin`) if you also want FaceID Passkey, iOS Web Push, and guest `/s/<key>/` links!
 
 ---
 
 ## 4. Option C: Cloudflare Tunnel (`cloudflared`)
 
-Best choice when you have a domain managed on Cloudflare and want to share temporary `/s/<token>` links with collaborators outside your private mesh.
+Best choice when you have a domain managed on Cloudflare and want to share temporary or permanent `/s/<key>/` links with collaborators outside your private mesh.
 
 ### Setup on the Gateway Host
 ```bash

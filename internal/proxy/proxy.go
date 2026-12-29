@@ -133,7 +133,7 @@ func (e *Engine) Close() {
 // throttling, and metrics applied.
 func (e *Engine) Forward(w http.ResponseWriter, r *http.Request, svc *domain.Service, fc ForwardContext) {
 	statID, statName, statPath := svc.ID, svc.Name, svc.Path
-	if fc.ShareScope != "" && strings.HasPrefix(svc.ID, "sh_") {
+	if fc.ShareScope != "" && strings.HasPrefix(svc.ID, domain.ShareIDPrefix) {
 		// Group decoupled ad-hoc share traffic into a single bounded bucket so ephemeral
 		// share IDs never leak into per-service stats or get dropped on service reload.
 		statID, statName, statPath = "__shares__", "对外分享流量", domain.SharePrefix+"/"
@@ -379,7 +379,7 @@ func acceptsHTML(accept string) bool {
 // forwarding requests upstream while leaving unrelated app credentials untouched.
 func stripGatewayTokens(req *http.Request) {
 	if authHdr := strings.TrimSpace(req.Header.Get("Authorization")); len(authHdr) > 7 && strings.EqualFold(authHdr[:7], "Bearer ") {
-		if strings.HasPrefix(strings.TrimSpace(authHdr[7:]), "kw_") {
+		if strings.HasPrefix(strings.TrimSpace(authHdr[7:]), domain.TokenPrefix) {
 			req.Header.Del("Authorization")
 		}
 	}
@@ -389,7 +389,7 @@ func stripGatewayTokens(req *http.Request) {
 			kept := make([]string, 0, len(vals))
 			removed := false
 			for _, v := range vals {
-				if strings.HasPrefix(strings.TrimSpace(v), "kw_") {
+				if strings.HasPrefix(strings.TrimSpace(v), domain.TokenPrefix) {
 					removed = true
 					continue
 				}

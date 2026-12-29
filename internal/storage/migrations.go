@@ -4,10 +4,13 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
-	"strings"
+	"path/filepath"
 )
 
-const schemaVersion = 6
+// SchemaVersion is the latest SQLite PRAGMA user_version managed by Keyway.
+const SchemaVersion = 7
+
+const schemaVersion = SchemaVersion
 
 const schemaV4Tables = `
 CREATE TABLE IF NOT EXISTS push_subscriptions (
@@ -144,128 +147,112 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("pre-migration backup: %w", err)
 		}
 	}
-	if current < 1 {
+
+	applyStep := func(target int, fn func(tx *sql.Tx) error) error {
 		tx, err := s.db.Begin()
 		if err != nil {
-			return fmt.Errorf("begin migration v1: %w", err)
+			return fmt.Errorf("begin migration v%d: %w", target, err)
 		}
-		if _, err := tx.Exec(schemaV1); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("apply schema v1: %w", err)
+		defer tx.Rollback()
+
+		var live int
+		if err := tx.QueryRow(`PRAGMA user_version`).Scan(&live); err != nil {
+			return fmt.Errorf("read user_version in v%d tx: %w", target, err)
 		}
-		if _, err := tx.Exec(`PRAGMA user_version = 1`); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("set user_version: %w", err)
+		if live >= target {
+			current = live
+			return nil
+		}
+		if err := fn(tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, target)); err != nil {
+			return fmt.Errorf("set user_version=%d: %w", target, err)
 		}
 		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration v1: %w", err)
+			return fmt.Errorf("commit migration v%d: %w", target, err)
 		}
-		current = 1
+		current = target
+		return nil
+	}
+
+	if current < 1 {
+		if err := applyStep(1, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(schemaV1); err != nil {
+				return fmt.Errorf("apply schema v1: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 	if current < 2 {
-		hasIcon, err := s.hasColumn("services", "icon")
-		if err != nil {
-			return fmt.Errorf("check services.icon column: %w", err)
-		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return fmt.Errorf("begin migration v2: %w", err)
-		}
-		if !hasIcon {
-			if _, err := tx.Exec(`ALTER TABLE services ADD COLUMN icon TEXT NOT NULL DEFAULT ''`); err != nil {
-				_ = tx.Rollback()
-				return fmt.Errorf("add services.icon: %w", err)
+		if err := applyStep(2, func(tx *sql.Tx) error {
+			hasIcon, err := hasColumnTx(tx, "services", "icon")
+			if err != nil {
+				return fmt.Errorf("check services.icon column: %w", err)
 			}
+			if !hasIcon {
+				if _, err := tx.Exec(`ALTER TABLE services ADD COLUMN icon TEXT NOT NULL DEFAULT ''`); err != nil {
+					return fmt.Errorf("add services.icon: %w", err)
+				}
+			}
+			if _, err := tx.Exec(schemaV2Tables); err != nil {
+				return fmt.Errorf("apply schema v2: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
-		if _, err := tx.Exec(schemaV2Tables); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("apply schema v2: %w", err)
-		}
-		if _, err := tx.Exec(`PRAGMA user_version = 2`); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("set user_version=2: %w", err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration v2: %w", err)
-		}
-		current = 2
 	}
 	if current < 3 {
-		hasAccessMode, err := s.hasColumn("services", "access_mode")
-		if err != nil {
-			return fmt.Errorf("check services.access_mode column: %w", err)
-		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return fmt.Errorf("begin migration v3: %w", err)
-		}
-		if !hasAccessMode {
-			if _, err := tx.Exec(`ALTER TABLE services ADD COLUMN access_mode TEXT NOT NULL DEFAULT ''`); err != nil {
-				_ = tx.Rollback()
-				return fmt.Errorf("add services.access_mode: %w", err)
+		if err := applyStep(3, func(tx *sql.Tx) error {
+			hasAccessMode, err := hasColumnTx(tx, "services", "access_mode")
+			if err != nil {
+				return fmt.Errorf("check services.access_mode column: %w", err)
 			}
+			if !hasAccessMode {
+				if _, err := tx.Exec(`ALTER TABLE services ADD COLUMN access_mode TEXT NOT NULL DEFAULT ''`); err != nil {
+					return fmt.Errorf("add services.access_mode: %w", err)
+				}
+			}
+			if _, err := tx.Exec(`UPDATE services SET access_mode = CASE WHEN no_auth != 0 THEN 'public' ELSE 'private' END WHERE access_mode = ''`); err != nil {
+				return fmt.Errorf("backfill services.access_mode: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
-		if _, err := tx.Exec(`UPDATE services SET access_mode = CASE WHEN no_auth != 0 THEN 'public' ELSE 'private' END WHERE access_mode = ''`); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("backfill services.access_mode: %w", err)
-		}
-		if _, err := tx.Exec(`PRAGMA user_version = 3`); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("set user_version=3: %w", err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration v3: %w", err)
-		}
-		current = 3
 	}
 	if current < 4 {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return fmt.Errorf("begin migration v4: %w", err)
+		if err := applyStep(4, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(schemaV4Tables); err != nil {
+				return fmt.Errorf("apply schema v4: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
-		if _, err := tx.Exec(schemaV4Tables); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("apply schema v4: %w", err)
-		}
-		if _, err := tx.Exec(`PRAGMA user_version = 4`); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("set user_version=4: %w", err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration v4: %w", err)
-		}
-		current = 4
 	}
 	if current < 5 {
-		hasTargetPath, err := s.hasColumn("share_links", "target_path")
-		if err != nil {
-			return fmt.Errorf("check share_links.target_path column: %w", err)
-		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return fmt.Errorf("begin migration v5: %w", err)
-		}
-		if !hasTargetPath {
-			if _, err := tx.Exec(`ALTER TABLE share_links ADD COLUMN target_path TEXT NOT NULL DEFAULT ''`); err != nil {
-				_ = tx.Rollback()
-				return fmt.Errorf("add share_links.target_path: %w", err)
+		if err := applyStep(5, func(tx *sql.Tx) error {
+			hasTargetPath, err := hasColumnTx(tx, "share_links", "target_path")
+			if err != nil {
+				return fmt.Errorf("check share_links.target_path column: %w", err)
 			}
+			if !hasTargetPath {
+				if _, err := tx.Exec(`ALTER TABLE share_links ADD COLUMN target_path TEXT NOT NULL DEFAULT ''`); err != nil {
+					return fmt.Errorf("add share_links.target_path: %w", err)
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
-		if _, err := tx.Exec(`PRAGMA user_version = 5`); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("set user_version=5: %w", err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration v5: %w", err)
-		}
-		current = 5
 	}
 	if current < 6 {
-		tx, err := s.db.Begin()
-		if err != nil {
-			return fmt.Errorf("begin migration v6: %w", err)
-		}
-		if _, err := tx.Exec(`
+		if err := applyStep(6, func(tx *sql.Tx) error {
+			if _, err := tx.Exec(`
 CREATE TABLE share_links_v6 (
 	id            TEXT PRIMARY KEY,
 	name          TEXT NOT NULL DEFAULT '',
@@ -303,15 +290,66 @@ CREATE INDEX IF NOT EXISTS idx_shares_service ON share_links(service_id);
 CREATE INDEX IF NOT EXISTS idx_shares_expires ON share_links(expires_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_slug ON share_links(slug) WHERE slug != '';
 `); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("apply migration v6: %w", err)
+				return fmt.Errorf("apply migration v6: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
-		if _, err := tx.Exec(`PRAGMA user_version = 6`); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("set user_version=6: %w", err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration v6: %w", err)
+	}
+	if current < 7 {
+		if err := applyStep(7, func(tx *sql.Tx) error {
+			// Normalize pre-v7 variable-length RFC3339Nano audit timestamps into
+			// fixed-width 9-digit nanosecond UTC strings so lexicographical ORDER BY ts DESC
+			// and ts >= ? range queries are strictly exact across migrated and new rows.
+			type row struct {
+				id int64
+				ts string
+			}
+			rows, err := tx.Query(`SELECT id, ts FROM audit_events WHERE length(ts) != 30`)
+			if err != nil {
+				return fmt.Errorf("scan legacy audit timestamps: %w", err)
+			}
+			var legacy []row
+			for rows.Next() {
+				var r row
+				if err := rows.Scan(&r.id, &r.ts); err != nil {
+					_ = rows.Close()
+					return fmt.Errorf("read legacy audit timestamp: %w", err)
+				}
+				legacy = append(legacy, r)
+			}
+			if err := rows.Err(); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			_ = rows.Close()
+
+			if len(legacy) > 0 {
+				stmt, err := tx.Prepare(`UPDATE audit_events SET ts = ? WHERE id = ?`)
+				if err != nil {
+					return fmt.Errorf("prepare audit timestamp normalize: %w", err)
+				}
+				defer stmt.Close()
+				for _, r := range legacy {
+					if parsed := parseTime(r.ts); !parsed.IsZero() {
+						if _, err := stmt.Exec(parsed.UTC().Format(auditTimeLayout), r.id); err != nil {
+							return fmt.Errorf("normalize audit timestamp id=%d: %w", r.id, err)
+						}
+					}
+				}
+			}
+
+			if _, err := tx.Exec(`
+DROP INDEX IF EXISTS idx_audit_action_ts;
+CREATE INDEX IF NOT EXISTS idx_audit_action_ts ON audit_events(action, ts DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_result_ts ON audit_events(result, ts DESC, id DESC);
+`); err != nil {
+				return fmt.Errorf("apply migration v7: %w", err)
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -319,7 +357,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_slug ON share_links(slug) WHERE slu
 
 // backupBeforeMigration snapshots the live SQLite database into
 // <dbPath>.pre-v<targetVersion>.bak (mode 0600) before applying schema upgrades.
-// If the backup file already exists, it is left untouched.
+// Uses a unique temp file inside the 0700 data directory so concurrent openers
+// never collide on a shared .tmp path.
 func (s *Store) backupBeforeMigration(targetVersion int) error {
 	if s.path == "" || s.path == ":memory:" {
 		return nil
@@ -331,26 +370,29 @@ func (s *Store) backupBeforeMigration(targetVersion int) error {
 		return err
 	}
 
-	tmpPath := bakPath + ".tmp"
+	tmpFile, err := os.CreateTemp(filepath.Dir(s.path), fmt.Sprintf("keyway-pre-v%d-*.tmp", targetVersion))
+	if err != nil {
+		return fmt.Errorf("create temp backup file: %w", err)
+	}
+	tmpPath := tmpFile.Name()
+	_ = tmpFile.Close()
 	_ = os.Remove(tmpPath)
-	escaped := strings.ReplaceAll(tmpPath, "'", "''")
-	if _, err := s.db.Exec(`VACUUM INTO '` + escaped + `'`); err != nil {
-		_ = os.Remove(tmpPath)
+	defer os.Remove(tmpPath)
+
+	if _, err := s.db.Exec(`VACUUM INTO ?`, tmpPath); err != nil {
 		return fmt.Errorf("vacuum into %s: %w", bakPath, err)
 	}
 	if err := os.Chmod(tmpPath, 0600); err != nil {
-		_ = os.Remove(tmpPath)
 		return fmt.Errorf("chmod %s: %w", bakPath, err)
 	}
 	if err := os.Rename(tmpPath, bakPath); err != nil {
-		_ = os.Remove(tmpPath)
 		return fmt.Errorf("rename %s: %w", bakPath, err)
 	}
 	return nil
 }
 
-func (s *Store) hasColumn(table, column string) (bool, error) {
-	rows, err := s.db.Query(`PRAGMA table_info(` + table + `)`)
+func hasColumnTx(tx *sql.Tx, table, column string) (bool, error) {
+	rows, err := tx.Query(`PRAGMA table_info(` + table + `)`)
 	if err != nil {
 		return false, err
 	}

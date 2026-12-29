@@ -27,64 +27,44 @@ func (s *Store) UpsertPushSubscription(endpoint, p256dh, authKey, deviceLabel, u
 		return domain.PushSubscription{}, fmt.Errorf("%w: push endpoint must be a valid https URL", domain.ErrInvalidInput)
 	}
 
-	deviceLabel = strings.TrimSpace(deviceLabel)
-	if len([]rune(deviceLabel)) > 80 {
-		deviceLabel = string([]rune(deviceLabel)[:80])
-	}
+	deviceLabel = truncateStr(strings.TrimSpace(deviceLabel), 80)
 	if deviceLabel == "" {
 		deviceLabel = "已订阅设备"
 	}
-	if len(userAgent) > 300 {
-		userAgent = userAgent[:300]
-	}
-
-	now := time.Now().UTC()
-	nowStr := now.Format(time.RFC3339)
-
-	// Check if endpoint already exists so we preserve its ID and created_at.
-	var existingID, existingCreated string
-	err = s.db.QueryRow(`SELECT id, created_at FROM push_subscriptions WHERE endpoint = ?`, endpoint).Scan(&existingID, &existingCreated)
-	if err == nil && existingID != "" {
-		_, uerr := s.db.Exec(
-			`UPDATE push_subscriptions SET p256dh = ?, auth = ?, device_label = ?, user_agent = ? WHERE id = ?`,
-			p256dh, authKey, deviceLabel, userAgent, existingID,
-		)
-		if uerr != nil {
-			return domain.PushSubscription{}, fmt.Errorf("update push subscription: %w", uerr)
-		}
-		return domain.PushSubscription{
-			ID:          existingID,
-			Endpoint:    endpoint,
-			P256DH:      p256dh,
-			Auth:        authKey,
-			DeviceLabel: deviceLabel,
-			UserAgent:   userAgent,
-			CreatedAt:   parseTime(existingCreated),
-		}, nil
-	}
+	userAgent = truncateStr(userAgent, 300)
 
 	idBytes := make([]byte, 8)
 	if _, err := rand.Read(idBytes); err != nil {
 		return domain.PushSubscription{}, fmt.Errorf("generate push id: %w", err)
 	}
-	id := "push_" + hex.EncodeToString(idBytes)
+	newID := domain.PushIDPrefix + hex.EncodeToString(idBytes)
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339)
 
-	_, err = s.db.Exec(
-		`INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, device_label, user_agent, created_at, last_used_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, '')`,
-		id, endpoint, p256dh, authKey, deviceLabel, userAgent, nowStr,
-	)
+	// Atomic upsert by endpoint preserving original id & created_at on conflict.
+	var storedID, storedCreated string
+	err = s.db.QueryRow(`
+		INSERT INTO push_subscriptions (id, endpoint, p256dh, auth, device_label, user_agent, created_at, last_used_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, '')
+		ON CONFLICT(endpoint) DO UPDATE SET
+			p256dh       = excluded.p256dh,
+			auth         = excluded.auth,
+			device_label = excluded.device_label,
+			user_agent   = excluded.user_agent
+		RETURNING id, created_at`,
+		newID, endpoint, p256dh, authKey, deviceLabel, userAgent, nowStr,
+	).Scan(&storedID, &storedCreated)
 	if err != nil {
-		return domain.PushSubscription{}, fmt.Errorf("insert push subscription: %w", err)
+		return domain.PushSubscription{}, fmt.Errorf("upsert push subscription: %w", err)
 	}
 	return domain.PushSubscription{
-		ID:          id,
+		ID:          storedID,
 		Endpoint:    endpoint,
 		P256DH:      p256dh,
 		Auth:        authKey,
 		DeviceLabel: deviceLabel,
 		UserAgent:   userAgent,
-		CreatedAt:   now,
+		CreatedAt:   parseTime(storedCreated),
 	}, nil
 }
 

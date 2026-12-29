@@ -3,7 +3,6 @@ package storage
 import (
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/geeyu/keyway/internal/domain"
@@ -24,13 +23,15 @@ func (s *Store) DBStats(sessionVersion int64) (domain.DBStats, error) {
 	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM sessions WHERE session_version = ? AND revoked_at = '' AND expires_at > ?`, sessionVersion, now).Scan(&st.ActiveSessions)
 	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM passkeys`).Scan(&st.Passkeys)
 	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM access_tokens WHERE expires_at = '' OR expires_at > ?`, now).Scan(&st.ActiveTokens)
-	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM share_links WHERE expires_at = '' OR expires_at > ?`, now).Scan(&st.ActiveShares)
+	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM share_links WHERE (expires_at = '' OR expires_at > ?) AND (max_uses = 0 OR used_count < max_uses)`, now).Scan(&st.ActiveShares)
 	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM push_subscriptions`).Scan(&st.PushSubscriptions)
 	return st, nil
 }
 
 // ExportSQLiteSnapshot writes a transactionally consistent, compacted SQLite backup
-// to destPath using VACUUM INTO (safe while serving live WAL traffic).
+// to destPath using parameterized VACUUM INTO (safe while serving live WAL traffic).
+// Callers should pass a path inside a 0700 private directory so the file is never
+// world-readable during creation.
 func (s *Store) ExportSQLiteSnapshot(destPath string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -39,8 +40,7 @@ func (s *Store) ExportSQLiteSnapshot(destPath string) error {
 		return fmt.Errorf("empty backup path")
 	}
 	_ = os.Remove(destPath)
-	escaped := strings.ReplaceAll(destPath, "'", "''")
-	if _, err := s.db.Exec(`VACUUM INTO '` + escaped + `'`); err != nil {
+	if _, err := s.db.Exec(`VACUUM INTO ?`, destPath); err != nil {
 		return fmt.Errorf("vacuum into snapshot: %w", err)
 	}
 	_ = os.Chmod(destPath, 0600)

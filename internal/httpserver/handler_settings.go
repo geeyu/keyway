@@ -58,8 +58,8 @@ func (s *Server) handleAPIAccountPassword(w http.ResponseWriter, r *http.Request
 		writeDecodeError(w, err)
 		return
 	}
-	if len(body.NewPassword) < domain.MinPasswordLen {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "新密码长度至少需要 8 位"})
+	if err := domain.ValidatePassword(body.NewPassword); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "新密码长度需在 8–72 字节之间"})
 		return
 	}
 	owner, err := s.store.GetOwner()
@@ -81,7 +81,7 @@ func (s *Server) handleAPIAccountPassword(w http.ResponseWriter, r *http.Request
 		writeDomainError(w, err)
 		return
 	}
-	_ = s.store.ClearTrackedSessions()
+	s.sessTrack.clear()
 	_ = s.Reload()
 	s.audit(domain.ActionPasswordChanged, owner.Username, domain.ResultOK, r, "password updated, old sessions revoked")
 	s.issueTrackedSession(w, r, newVer)
@@ -98,7 +98,7 @@ func (s *Server) handleAPIRevokeSessions(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
-	_ = s.store.ClearTrackedSessions()
+	s.sessTrack.clear()
 	_ = s.Reload()
 	target := ""
 	if owner != nil {

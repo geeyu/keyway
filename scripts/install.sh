@@ -196,8 +196,9 @@ main() {
 Next steps:
   Server mode (Linux / NAS / home server):
     1. keyway daemon install          # or run in foreground: keyway serve --port 1314
-    2. Open http://<host-ip>:1314/setup (or run: keyway init) to set password + TOTP
+    2. Open http://<host-ip>:1314/_/auth/setup (or run: keyway init) to set password + TOTP
     3. keyway doctor && keyway ports  # verify setup and discover local services to mount
+    4. keyway share ./report.html --slug demo --permanent  # decoupled /s/<key>/ share
 
   Client mode (macOS / daily laptop):
     1. keyway remote init --ssh <gateway-host>

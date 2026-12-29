@@ -80,13 +80,6 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 	ws := isWebSocketUpgrade(r)
 	directLAN := s.isDirectLANRequest(r)
 
-	// Hard isolation for lan_only services: never allow traffic through the public edge.
-	if match != nil && match.Service.EffectiveAccessMode() == domain.AccessLANOnly && !directLAN {
-		setGatewaySecurityHeaders(w)
-		http.Error(w, "该服务已设为「仅限内网 / 组网访问」，禁止通过公网域名穿透", http.StatusForbidden)
-		return
-	}
-
 	// Authenticate via browser session or scoped proxy token.
 	sess := s.currentSession(r)
 	authedBySession := sess.Valid
@@ -94,30 +87,34 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 	if !authedBySession && match != nil {
 		authedByToken = s.verifyProxyToken(r, match.Service, ws)
 	}
+	authed := authedBySession || authedByToken
 
-	if match != nil && !authedBySession && !authedByToken {
-		mode := match.Service.EffectiveAccessMode()
-		// Direct LAN / mesh passthrough for lan and lan_only services (supports HTTP + WS).
-		if (mode == domain.AccessLAN || mode == domain.AccessLANOnly) && directLAN {
-			if ws && !match.Service.WebSocket {
-				http.Error(w, "WebSocket is disabled for this service", http.StatusForbidden)
+	if match == nil {
+		if !authed {
+			if ws {
+				http.Error(w, "WebSocket requires gateway authentication or access token", http.StatusUnauthorized)
 				return
 			}
-			s.proxyMatched(w, r, match, "", true, "", ws)
+			http.Redirect(w, r, domain.SystemPrefix+"/auth/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 			return
 		}
-		// Public mode: anonymous HTTP passthrough (WS still requires auth or direct LAN).
-		if mode == domain.AccessPublic && (!ws || directLAN) {
-			if ws && !match.Service.WebSocket {
-				http.Error(w, "WebSocket is disabled for this service", http.StatusForbidden)
-				return
-			}
-			s.proxyMatched(w, r, match, "", true, "", ws)
-			return
+		if authedBySession {
+			s.maybeRefreshSession(w, r, sess)
 		}
+		setGatewaySecurityHeaders(w)
+		s.web.RenderNotFound(w, http.StatusNotFound, snap.Settings.SiteTitle)
+		return
 	}
 
-	if !authedBySession && !authedByToken {
+	switch match.Service.Authorize(authed, directLAN, ws) {
+	case domain.AccessForbiddenLAN:
+		setGatewaySecurityHeaders(w)
+		http.Error(w, "该服务已设为「仅限内网 / 组网访问」，禁止通过公网域名穿透", http.StatusForbidden)
+		return
+	case domain.AccessForbiddenWS:
+		http.Error(w, "WebSocket is disabled for this service", http.StatusForbidden)
+		return
+	case domain.AccessRequireAuth:
 		if ws {
 			http.Error(w, "WebSocket requires gateway authentication or access token", http.StatusUnauthorized)
 			return
@@ -129,23 +126,12 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 	if authedBySession {
 		s.maybeRefreshSession(w, r, sess)
 	}
-
-	if match == nil {
-		setGatewaySecurityHeaders(w)
-		s.web.RenderNotFound(w, http.StatusNotFound, snap.Settings.SiteTitle)
-		return
-	}
-
-	if ws && !match.Service.WebSocket {
-		http.Error(w, "WebSocket is disabled for this service", http.StatusForbidden)
-		return
-	}
-
 	ssoUser := ""
-	if (authedBySession || authedByToken) && snap.Owner != nil {
+	dropOrigin := !authed
+	if authed && snap.Owner != nil {
 		ssoUser = snap.Owner.Username
 	}
-	s.proxyMatched(w, r, match, ssoUser, false, "", ws)
+	s.proxyMatched(w, r, match, ssoUser, dropOrigin, "", ws)
 }
 
 func (s *Server) buildForwardContext(r *http.Request, snap *router.Snapshot, prefix, base, ssoUser string, dropOrigin bool, shareScope string, isWS bool) proxy.ForwardContext {
@@ -285,18 +271,7 @@ func (s *Server) allowAnonymousSubresource(r *http.Request, svc *domain.Service)
 	if svc == nil {
 		return false
 	}
-	ws := isWebSocketUpgrade(r)
-	directLAN := s.isDirectLANRequest(r)
-	switch svc.EffectiveAccessMode() {
-	case domain.AccessLANOnly:
-		return directLAN
-	case domain.AccessLAN:
-		return directLAN
-	case domain.AccessPublic:
-		return !ws || directLAN
-	default:
-		return false
-	}
+	return svc.Authorize(false, s.isDirectLANRequest(r), isWebSocketUpgrade(r)) == domain.AccessAllow
 }
 
 func (s *Server) handleRefererProxy(w http.ResponseWriter, r *http.Request) bool {
@@ -379,6 +354,17 @@ func (s *Server) handleDefaultServiceProxy(w http.ResponseWriter, r *http.Reques
 	snap := s.router.Snapshot()
 	svc := snap.DefaultService()
 	if svc == nil {
+		return false
+	}
+	switch svc.Authorize(sess.Valid, s.isDirectLANRequest(r), isWebSocketUpgrade(r)) {
+	case domain.AccessForbiddenLAN:
+		setGatewaySecurityHeaders(w)
+		http.Error(w, "该服务已设为「仅限内网 / 组网访问」，禁止通过公网域名穿透", http.StatusForbidden)
+		return true
+	case domain.AccessForbiddenWS:
+		http.Error(w, "WebSocket is disabled for this service", http.StatusForbidden)
+		return true
+	case domain.AccessRequireAuth:
 		return false
 	}
 	s.maybeRefreshSession(w, r, sess)

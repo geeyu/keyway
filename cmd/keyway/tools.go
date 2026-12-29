@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -27,9 +28,11 @@ func runPortsCmd(args []string) error {
 		return err
 	}
 	var existing []domain.Service
-	if st, err := storage.Open(*dataDir); err == nil {
-		existing, _ = st.ListServices()
-		_ = st.Close()
+	if _, statErr := os.Stat(filepath.Join(*dataDir, storage.DBFileName)); statErr == nil {
+		if st, err := storage.Open(*dataDir); err == nil {
+			existing, _ = st.ListServices()
+			_ = st.Close()
+		}
 	}
 	ports := sysports.DiscoverListening(context.Background(), *excludePort, existing)
 	if *asJSON {

@@ -162,7 +162,7 @@ func runExposeCmd(args []string) error {
 	if strings.TrimSpace(*shareTTL) != "" {
 		shParts := []string{
 			remoteBinExpr(*remoteBin),
-			"share", "create", "--json",
+			"share", "create", "--json", "--no-check", "--no-verify",
 			"--service", shellQuote(added.ID),
 			"--name", shellQuote("Mac expose :" + strconv.Itoa(localPort)),
 			"--ttl", shellQuote(strings.TrimSpace(*shareTTL)),

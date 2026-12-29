@@ -100,8 +100,8 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request, siteTit
 		renderErr(http.StatusBadRequest, "用户名需以字母或下划线开头，仅含字母、数字、_ 和 -（最长 32 位）")
 		return
 	}
-	if len(password) < domain.MinPasswordLen {
-		renderErr(http.StatusBadRequest, "密码长度至少需要 8 位")
+	if err := domain.ValidatePassword(password); err != nil {
+		renderErr(http.StatusBadRequest, "密码长度需在 8–72 字节之间")
 		return
 	}
 	if password != confirm {

@@ -251,7 +251,7 @@ func PrepareNewService(existing []Service, svc Service, selfCheck HostCheckFunc)
 		if svc.Host == "" {
 			svc.Host = "127.0.0.1"
 		}
-		if err := ValidateHost(svc.Host); err != nil {
+		if err := ValidateHostSyntax(svc.Host); err != nil {
 			return svc, err
 		}
 		if svc.Port < 1 || svc.Port > 65535 {
@@ -398,23 +398,23 @@ func ApplyServicePatch(existing []Service, id string, patch ServicePatch, selfCh
 		} else if _, err := ValidateStaticBackendPath(next.BackendPath); err != nil {
 			return Service{}, err
 		}
-		next.Host = "local"
-		next.Port = 0
-		next.WebSocket = false
-		next.HealthPath = ""
 	} else {
 		if patch.Host != nil {
-			host := strings.TrimSpace(*patch.Host)
-			if err := ValidateHost(host); err != nil {
-				return Service{}, err
+			next.Host = strings.TrimSpace(*patch.Host)
+		}
+		if next.Host == "" || next.Host == "local" {
+			if patch.Host == nil {
+				return Service{}, fmt.Errorf("%w: host is required when switching from static to %s", ErrInvalidInput, next.Scheme)
 			}
-			next.Host = host
+		}
+		if err := ValidateHostSyntax(next.Host); err != nil {
+			return Service{}, err
 		}
 		if patch.Port != nil {
-			if *patch.Port < 1 || *patch.Port > 65535 {
-				return Service{}, fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidInput)
-			}
 			next.Port = *patch.Port
+		}
+		if next.Port < 1 || next.Port > 65535 {
+			return Service{}, fmt.Errorf("%w: port must be between 1 and 65535", ErrInvalidInput)
 		}
 		if patch.BackendPath != nil {
 			bp, err := ValidateBackendPath(*patch.BackendPath)
@@ -492,7 +492,14 @@ func ApplyServicePatch(existing []Service, id string, patch ServicePatch, selfCh
 		next.RootPaths = rps
 	}
 
-	if selfCheck != nil && next.Scheme != SchemeStatic {
+	if next.Scheme == SchemeStatic {
+		next.Host = "local"
+		next.Port = 0
+		next.WebSocket = false
+		next.PreserveHost = false
+		next.InsecureSkipVerify = false
+		next.HealthPath = ""
+	} else if selfCheck != nil {
 		if err := selfCheck(next.Host, next.Port); err != nil {
 			return Service{}, err
 		}

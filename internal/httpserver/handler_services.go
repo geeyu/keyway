@@ -126,8 +126,21 @@ func (s *Server) handleAPIServicesTest(w http.ResponseWriter, r *http.Request) {
 	if sc == "" {
 		sc = "http"
 	}
+	if sc == domain.SchemeStatic {
+		bp, err := domain.ValidateStaticBackendPath(body.BackendPath)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		res := s.health.TestConnectivity(r.Context(), domain.Service{
+			Scheme:      domain.SchemeStatic,
+			BackendPath: bp,
+		})
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
 	if sc != "http" && sc != "https" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "协议必须是 http 或 https"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "协议必须是 http、https 或 static"})
 		return
 	}
 	host := strings.TrimSpace(body.Host)

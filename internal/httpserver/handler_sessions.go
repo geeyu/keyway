@@ -160,6 +160,7 @@ func (s *Server) handleAPISessionByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
+	cur := s.currentSession(r)
 	if err := s.store.RevokeSession(id); err != nil {
 		writeDomainError(w, err)
 		return
@@ -167,7 +168,6 @@ func (s *Server) handleAPISessionByID(w http.ResponseWriter, r *http.Request) {
 	s.sessTrack.invalidate(id)
 	s.audit(domain.ActionSessionRevoked, id, domain.ResultOK, r, "single device session revoked")
 
-	cur := s.currentSession(r)
 	selfRevoked := cur.SessionID != "" && cur.SessionID == id
 	if selfRevoked {
 		w.Header().Add("Set-Cookie", auth.ClearCookie(auth.SessionCookieName, s.isSecure(r)))

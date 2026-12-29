@@ -35,12 +35,12 @@ func (s *Server) handleAPITokens(w http.ResponseWriter, r *http.Request) {
 		if body.AllowWS != nil {
 			allowWS = *body.AllowWS
 		}
+		if err := domain.ValidateTokenExpireDays(body.ExpireDays); err != nil {
+			writeDomainError(w, err)
+			return
+		}
 		var exp *time.Time
 		if body.ExpireDays > 0 {
-			if body.ExpireDays > 3650 {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "过期天数不能超过 3650 天"})
-				return
-			}
 			t := time.Now().UTC().AddDate(0, 0, body.ExpireDays)
 			exp = &t
 		}

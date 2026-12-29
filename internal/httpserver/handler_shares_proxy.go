@@ -2,15 +2,11 @@ package httpserver
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"net/url"
 	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"time"
-
-	"golang.org/x/crypto/bcrypt"
 
 	"github.com/geeyu/keyway/internal/auth"
 	"github.com/geeyu/keyway/internal/domain"
@@ -89,7 +85,7 @@ func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if bcrypt.CompareHashAndPassword([]byte(link.PasscodeHash), []byte(passcode)) != nil {
+	if !auth.VerifyPasswordTimingSafe(passcode, link.PasscodeHash) {
 		s.shareLimiter.RecordFailure(rateKey)
 		setGatewaySecurityHeaders(w)
 		s.web.RenderShareUnlock(w, http.StatusUnauthorized, web.ShareUnlockPageData{
@@ -380,38 +376,11 @@ func (s *Server) resolveShareTarget(snap *router.Snapshot, link domain.ShareLink
 		return cp, singleFileScope, defaultQuery, http.StatusOK, ""
 
 	case domain.ShareTargetUpstream:
-		u, err := url.Parse(link.TargetURL)
-		if err != nil || u.Hostname() == "" {
+		svc, singleFile, query, ok := link.UpstreamTarget(shareDisplayTitle(link))
+		if !ok {
 			return domain.Service{}, "", "", http.StatusNotFound, "invalid upstream target"
 		}
-		port := 80
-		if strings.EqualFold(u.Scheme, "https") {
-			port = 443
-		}
-		if ps := u.Port(); ps != "" {
-			var p int
-			_, _ = fmt.Sscanf(ps, "%d", &p)
-			if p > 0 {
-				port = p
-			}
-		}
-		bp := u.Path
-		if bp == "/" {
-			bp = ""
-		}
-		var upstreamSingleFile string
-		if bp != "" && !strings.HasSuffix(bp, "/") && strings.Contains(pathpkg.Base(bp), ".") {
-			upstreamSingleFile = bp
-		}
-		return domain.Service{
-			ID:          link.ID,
-			Name:        shareDisplayTitle(link),
-			Scheme:      strings.ToLower(u.Scheme),
-			Host:        u.Hostname(),
-			Port:        port,
-			BackendPath: bp,
-			WebSocket:   link.EffectiveCapability() == domain.ShareCapRealtime,
-		}, upstreamSingleFile, u.RawQuery, http.StatusOK, ""
+		return svc, singleFile, query, http.StatusOK, ""
 
 	case domain.ShareTargetStatic:
 		return domain.Service{

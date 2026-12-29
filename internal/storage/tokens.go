@@ -13,8 +13,8 @@ import (
 	"github.com/geeyu/keyway/internal/domain"
 )
 
-// TokenPrefix identifies Keyway scoped access tokens.
-const TokenPrefix = "kw_"
+// TokenPrefix identifies Keyway scoped access tokens (canonical value lives in domain).
+const TokenPrefix = domain.TokenPrefix
 
 // CreateToken generates a new scoped access token, storing only its SHA-256 hash.
 // Returns the stored metadata and the plaintext raw token (shown once to caller).
@@ -24,19 +24,6 @@ func (s *Store) CreateToken(name, serviceID string, allowWS bool, expiresAt *tim
 		return domain.AccessToken{}, "", fmt.Errorf("%w: token name must be 1-%d characters", domain.ErrInvalidInput, domain.MaxTokenNameLen)
 	}
 	serviceID = strings.TrimSpace(serviceID)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if serviceID != "" {
-		var exists int
-		if err := s.db.QueryRow(`SELECT COUNT(1) FROM services WHERE id = ?`, serviceID).Scan(&exists); err != nil {
-			return domain.AccessToken{}, "", err
-		}
-		if exists == 0 {
-			return domain.AccessToken{}, "", fmt.Errorf("%w: service %q does not exist", domain.ErrInvalidInput, serviceID)
-		}
-	}
 
 	idBytes := make([]byte, 8)
 	secretBytes := make([]byte, 24)
@@ -57,13 +44,35 @@ func (s *Store) CreateToken(name, serviceID string, allowWS bool, expiresAt *tim
 		expStr = expiresAt.UTC().Format(time.RFC3339)
 	}
 
-	_, err := s.db.Exec(`
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return domain.AccessToken{}, "", err
+	}
+	defer tx.Rollback()
+
+	if serviceID != "" {
+		var exists int
+		if err := tx.QueryRow(`SELECT COUNT(1) FROM services WHERE id = ?`, serviceID).Scan(&exists); err != nil {
+			return domain.AccessToken{}, "", err
+		}
+		if exists == 0 {
+			return domain.AccessToken{}, "", fmt.Errorf("%w: service %q does not exist", domain.ErrInvalidInput, serviceID)
+		}
+	}
+
+	_, err = tx.Exec(`
 		INSERT INTO access_tokens (id, name, token_hash, service_id, allow_ws, expires_at, last_used_at, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, '', ?)`,
 		id, name, hash, serviceID, boolToInt(allowWS), expStr, now.Format(time.RFC3339),
 	)
 	if err != nil {
 		return domain.AccessToken{}, "", fmt.Errorf("create token: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.AccessToken{}, "", err
 	}
 
 	return domain.AccessToken{

@@ -90,6 +90,47 @@ func (s Service) EffectiveAccessMode() AccessMode {
 	return AccessPrivate
 }
 
+// AccessDecision represents the canonical authorization result for a Service request.
+type AccessDecision int
+
+const (
+	// AccessAllow permits the request to be forwarded.
+	AccessAllow AccessDecision = iota
+	// AccessRequireAuth requires owner authentication (HTTP 302 login / WS 401).
+	AccessRequireAuth
+	// AccessForbiddenLAN rejects public-edge traffic to a lan_only service (403).
+	AccessForbiddenLAN
+	// AccessForbiddenWS rejects WebSocket upgrades when WebSocket is disabled on the service (403).
+	AccessForbiddenWS
+)
+
+// Authorize evaluates Keyway's 4-level access policy (private / lan / lan_only / public)
+// and WebSocket gate in a single pure domain policy method.
+// Unauthenticated callers never bypass WebSocket auth on public edges and never learn
+// whether a private service enables WebSocket before authenticating.
+func (s Service) Authorize(authed, directLAN, isWS bool) AccessDecision {
+	mode := s.EffectiveAccessMode()
+	if mode == AccessLANOnly && !directLAN {
+		return AccessForbiddenLAN
+	}
+	allowed := authed
+	if !allowed {
+		switch mode {
+		case AccessLAN, AccessLANOnly:
+			allowed = directLAN
+		case AccessPublic:
+			allowed = !isWS || directLAN
+		}
+	}
+	if !allowed {
+		return AccessRequireAuth
+	}
+	if isWS && !s.WebSocket {
+		return AccessForbiddenWS
+	}
+	return AccessAllow
+}
+
 // ServicePatch carries partial updates for an existing Service.
 type ServicePatch struct {
 	Name               *string     `json:"name,omitempty"`

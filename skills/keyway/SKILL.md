@@ -89,13 +89,13 @@ Guide the user to initialize the owner account via **either** method:
 
 ## 3. No-Public-IP Networking Decision Tree (Ask User First!)
 
-Before configuring remote access, **ask the user** two questions: *(1) Are you accessing from mainland China or globally?* *(2) Do you need to share `/s/<token>` links with external guests?*
+Before configuring remote access, **ask the user** two questions: *(1) Are you accessing from mainland China or globally?* *(2) Do you need to share `/s/<key>/` links with external guests?*
 
 | Option | Public IP? | Custom Domain? | Valid HTTPS? | iOS Passkey & Web Push | Guest Sharing | Best For |
 | --- | --- | --- | --- | --- | --- | --- |
 | **A. Tailscale Serve** *(Recommended)* | No | No (`*.ts.net`) | **Yes (Free)** | **Full support** | Mesh only (or Funnel) | Default zero-config HTTPS personal gateway |
 | **B. 节点小宝 (NodeBaby)** | No | No (`100.64.x.x`) | No (HTTP) | Needs HTTPS proxy | Mesh only | Fastest zero-config mesh in mainland China |
-| **C. Cloudflare Tunnel** (`cloudflared`) | No | Yes | **Yes (Free)** | **Full support** | **Best (`/s/<token>`)** | Sharing reports/previews with external guests |
+| **C. Cloudflare Tunnel** (`cloudflared`) | No | Yes | **Yes (Free)** | **Full support** | **Best (`/s/<key>/`)** | Sharing reports/previews with external guests |
 | **D. VPS + frp / Caddy** | On VPS | Yes | **Yes (Auto TLS)** | **Full support** | **Full support** | Low-latency custom domain in mainland China |
 
 - **Option A quick start**: `tailscale serve --bg 1314` → copy the `https://<host>.<tailnet>.ts.net` URL into Keyway **Settings → `public_origin`** and set `trusted_proxy=127.0.0.1/32,::1/128`.
@@ -112,7 +112,7 @@ Before configuring remote access, **ask the user** two questions: *(1) Are you a
 # 1. Scan active local TCP listeners (machine-readable)
 keyway ports --json
 
-# 2. Mount a service (live-syncs in <2s; accessed at /p/<slug>/ and /_/app/<slug>)
+# 2. Mount a reverse-proxy or native static service (live-syncs in <2s; accessed at /p/<slug>/ and /_/app/<slug>)
 keyway service add \
   --name "Jupyter" \
   --host 127.0.0.1 \
@@ -120,6 +120,13 @@ keyway service add \
   --path /jupyter \
   --access lan \
   --category "Dev"
+
+# Native zero-process static directory/file hosting:
+keyway service add \
+  --name "Docs" \
+  --static /var/www/docs \
+  --path /docs \
+  --access private
 ```
 
 - **4 Access Modes**: `private` (owner login) · `lan` (LAN/mesh passwordless, public requires login) · `lan_only` (LAN/mesh only, public gets `403`) · `public` (HTTP passwordless; WebSockets still require auth).

@@ -70,13 +70,13 @@ func (s *Store) ResolveService(idOrPath string) (*domain.Service, error) {
 }
 
 // AddService validates, assigns ID/path/sort_order, and inserts a service in a transaction.
-// Slow network/DNS selfCheck runs before acquiring the write lock or SQLite transaction.
+// Slow network/DNS validation and selfCheck always run off-lock before entering SQLite.
 func (s *Store) AddService(svc domain.Service, selfCheck domain.HostCheckFunc) (domain.Service, error) {
 	sc := strings.ToLower(strings.TrimSpace(svc.Scheme))
 	if sc == "" {
 		sc = "http"
 	}
-	if sc != domain.SchemeStatic && selfCheck != nil {
+	if sc != domain.SchemeStatic {
 		host := strings.TrimSpace(svc.Host)
 		if host == "" {
 			host = "127.0.0.1"
@@ -87,10 +87,12 @@ func (s *Store) AddService(svc domain.Service, selfCheck domain.HostCheckFunc) (
 		if svc.Port < 1 || svc.Port > 65535 {
 			return domain.Service{}, fmt.Errorf("%w: port must be between 1 and 65535", domain.ErrInvalidInput)
 		}
-		if err := selfCheck(host, svc.Port); err != nil {
-			return domain.Service{}, err
+		if selfCheck != nil {
+			if err := selfCheck(host, svc.Port); err != nil {
+				return domain.Service{}, err
+			}
+			selfCheck = nil
 		}
-		selfCheck = nil
 	}
 
 	s.mu.Lock()
@@ -143,14 +145,14 @@ func (s *Store) AddService(svc domain.Service, selfCheck domain.HostCheckFunc) (
 }
 
 // UpdateService validates and persists a partial update to an existing service.
-// Slow network/DNS selfCheck runs off-lock against the read pool before entering the write tx.
+// Slow network/DNS host checks and selfCheck always run off-lock before entering the write tx.
 func (s *Store) UpdateService(id string, patch domain.ServicePatch, selfCheck domain.HostCheckFunc) (domain.Service, error) {
 	var (
 		checkedHost string
 		checkedPort int
 		preChecked  bool
 	)
-	if selfCheck != nil {
+	if patch.Host != nil || patch.Port != nil || patch.Scheme != nil || selfCheck != nil {
 		cur, err := s.GetService(id)
 		if err != nil {
 			return domain.Service{}, err
@@ -171,10 +173,12 @@ func (s *Store) UpdateService(id string, patch domain.ServicePatch, selfCheck do
 			if patch.Port != nil {
 				port = *patch.Port
 			}
-			if host != "" && port >= 1 && port <= 65535 {
+			if host != "" {
 				if err := domain.ValidateHost(host); err != nil {
 					return domain.Service{}, err
 				}
+			}
+			if selfCheck != nil && host != "" && port >= 1 && port <= 65535 {
 				if err := selfCheck(host, port); err != nil {
 					return domain.Service{}, err
 				}

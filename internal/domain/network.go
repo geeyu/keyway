@@ -11,18 +11,27 @@ import (
 )
 
 const (
-	MaxNameLen        = 200
-	MaxDescriptionLen = 500
-	MaxCategoryLen    = 100
-	MaxTokenNameLen   = 100
-	MinPasswordLen    = 8
-	DefaultHost       = "0.0.0.0"
-	DefaultPort       = 1314
-	DefaultSessionTTL = 86400
-	DefaultSiteTitle  = "Keyway"
-	SystemPrefix      = "/_"
-	ProxyPrefix       = "/p"
-	SharePrefix       = "/s"
+	MaxNameLen         = 200
+	MaxDescriptionLen  = 500
+	MaxCategoryLen     = 100
+	MaxTokenNameLen    = 100
+	MaxSiteTitleLen    = 80
+	MinPasswordLen     = 8
+	MaxPasswordBytes   = 72
+	MaxTokenExpireDays = 3650
+	DefaultHost        = "0.0.0.0"
+	DefaultPort        = 1314
+	MinSessionTTL      = 300
+	DefaultSessionTTL  = 86400
+	MaxSessionTTL      = 30 * 86400
+	DefaultSiteTitle   = "Keyway"
+	SystemPrefix       = "/_"
+	ProxyPrefix        = "/p"
+	SharePrefix        = "/s"
+	TokenPrefix        = "kw_"
+	ShareKeyPrefix     = "kws_"
+	ShareIDPrefix      = "sh_"
+	PushIDPrefix       = "push_"
 )
 
 var (
@@ -36,6 +45,57 @@ type HostCheckFunc func(host string, port int) error
 // IsValidUsername validates the single owner display/SSO username.
 func IsValidUsername(name string) bool {
 	return usernameRe.MatchString(name)
+}
+
+// ValidatePassword enforces consistent password length constraints (min 8 chars, max 72 UTF-8 bytes for bcrypt).
+func ValidatePassword(pw string) error {
+	if len([]rune(pw)) < MinPasswordLen {
+		return fmt.Errorf("%w: password must be at least %d characters", ErrInvalidInput, MinPasswordLen)
+	}
+	if len(pw) > MaxPasswordBytes {
+		return fmt.Errorf("%w: password must not exceed %d bytes", ErrInvalidInput, MaxPasswordBytes)
+	}
+	return nil
+}
+
+// ValidateTokenExpireDays enforces consistent token lifetime bounds (0 = never, or 1..MaxTokenExpireDays).
+func ValidateTokenExpireDays(days int) error {
+	if days < 0 || days > MaxTokenExpireDays {
+		return fmt.Errorf("%w: expire_days must be between 0 and %d", ErrInvalidInput, MaxTokenExpireDays)
+	}
+	return nil
+}
+
+// ValidateHostSyntax performs pure, zero-I/O syntax and literal-IP checks for a backend host.
+// It rejects empty hosts, control/whitespace characters, and non-private IP literals without
+// triggering blocking DNS lookups inside write transactions. Network DNS resolution + SSRF
+// verification must still run off-lock via ValidateHost / ResolveAllowedIPs and at dial time.
+func ValidateHostSyntax(host string) error {
+	lower := strings.ToLower(strings.TrimSpace(host))
+	if lower == "" {
+		return fmt.Errorf("%w: empty host", ErrDisallowedHost)
+	}
+	if strings.ContainsAny(lower, " \t\r\n/\\?#@:") {
+		// Allow bracketed or bare IPv6 literals containing ':'
+		raw := lower
+		if strings.HasPrefix(raw, "[") && strings.HasSuffix(raw, "]") {
+			raw = raw[1 : len(raw)-1]
+		}
+		if ip := net.ParseIP(raw); ip != nil {
+			if !IsPrivateIP(ip) {
+				return fmt.Errorf("%w: %s", ErrDisallowedHost, raw)
+			}
+			return nil
+		}
+		return fmt.Errorf("%w: invalid host %q", ErrDisallowedHost, host)
+	}
+	if ip := net.ParseIP(lower); ip != nil {
+		if !IsPrivateIP(ip) {
+			return fmt.Errorf("%w: %s", ErrDisallowedHost, lower)
+		}
+		return nil
+	}
+	return nil
 }
 
 // IsValidHeaderName checks RFC 7230 HTTP header token syntax.
@@ -77,32 +137,58 @@ func ValidatePublicOrigin(raw string) (string, error) {
 	return u.Scheme + "://" + strings.ToLower(u.Host), nil
 }
 
-// ValidateTrustedProxy validates a CIDR or single IP (empty disables trust).
+// ValidateTrustedProxy validates one or more comma-separated IPs or CIDRs (empty disables trust).
+// Normalizes bare IPs to /32 or /128 and deduplicates entries (e.g. "127.0.0.1/32,::1/128").
 func ValidateTrustedProxy(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", nil
 	}
-	if _, _, err := net.ParseCIDR(raw); err == nil {
-		return raw, nil
-	}
-	if ip := net.ParseIP(raw); ip != nil {
-		if ip.To4() != nil {
-			return ip.String() + "/32", nil
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]bool, len(parts))
+	for _, part := range parts {
+		item := strings.TrimSpace(part)
+		if item == "" {
+			continue
 		}
-		return ip.String() + "/128", nil
+		var norm string
+		if _, _, err := net.ParseCIDR(item); err == nil {
+			norm = item
+		} else if ip := net.ParseIP(item); ip != nil {
+			if ip.To4() != nil {
+				norm = ip.String() + "/32"
+			} else {
+				norm = ip.String() + "/128"
+			}
+		} else {
+			return "", fmt.Errorf("%w: trusted_proxy entry %q must be a valid IP or CIDR", ErrInvalidInput, item)
+		}
+		if !seen[norm] {
+			seen[norm] = true
+			out = append(out, norm)
+		}
 	}
-	return "", fmt.Errorf("%w: trusted_proxy must be a valid IP or CIDR", ErrInvalidInput)
+	return strings.Join(out, ","), nil
 }
 
-// IsTrustedProxyTooBroad reports whether cidr covers 0.0.0.0/0 or ::/0.
-func IsTrustedProxyTooBroad(cidr string) bool {
-	_, ipnet, err := net.ParseCIDR(strings.TrimSpace(cidr))
-	if err != nil {
-		return false
+// IsTrustedProxyTooBroad reports whether any CIDR in a comma-separated list covers 0.0.0.0/0 or ::/0.
+func IsTrustedProxyTooBroad(raw string) bool {
+	for _, part := range strings.Split(raw, ",") {
+		item := strings.TrimSpace(part)
+		if item == "" {
+			continue
+		}
+		_, ipnet, err := net.ParseCIDR(item)
+		if err != nil {
+			continue
+		}
+		ones, bits := ipnet.Mask.Size()
+		if bits != 0 && ones == 0 {
+			return true
+		}
 	}
-	ones, bits := ipnet.Mask.Size()
-	return bits != 0 && ones == 0
+	return false
 }
 
 // IsPrivateIP reports whether ip is loopback, RFC 1918, RFC 6598 (CGNAT/Tailscale),

@@ -199,12 +199,12 @@ func TestSessionsPasskeysSharesAndBackup(t *testing.T) {
 		t.Fatal("expected lan_only service to reject network=public share")
 	}
 
-	// 4. DBStats & VACUUM INTO backup snapshot (counts permanent shares too!)
+	// 4. DBStats & VACUUM INTO backup snapshot (counts truly active, non-exhausted shares only!)
 	stats, err := st.DBStats(1)
 	if err != nil {
 		t.Fatalf("DBStats: %v", err)
 	}
-	if stats.FileBytes <= 0 || stats.Services != 2 || stats.ActiveSessions != 1 || stats.Passkeys != 1 || stats.ActiveShares != 2 {
+	if stats.FileBytes <= 0 || stats.Services != 2 || stats.ActiveSessions != 1 || stats.Passkeys != 1 || stats.ActiveShares != 1 {
 		t.Fatalf("unexpected DBStats: %+v", stats)
 	}
 
@@ -262,5 +262,75 @@ func TestSessionsPasskeysSharesAndBackup(t *testing.T) {
 	}
 	if n, _ := st.CountPushSubscriptions(); n != 0 {
 		t.Fatalf("expected 0 push subscriptions after delete, got %d", n)
+	}
+}
+
+func TestAuditOrderingSlugReclaimAndAtomicSessionRevoke(t *testing.T) {
+	st := openTestStore(t)
+
+	// 1. Fixed-width UTC audit timestamps order whole-second timestamps BEFORE sub-second timestamps in the same second.
+	base := time.Date(2026, 12, 29, 15, 0, 0, 0, time.UTC)
+	if err := st.LogAudit(domain.AuditEvent{Time: base, Action: domain.ActionLogin, Target: "whole-sec", Result: domain.ResultOK}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.LogAudit(domain.AuditEvent{Time: base.Add(500 * time.Millisecond), Action: domain.ActionLogin, Target: "half-sec", Result: domain.ResultOK}); err != nil {
+		t.Fatal(err)
+	}
+	evs, total, err := st.QueryAudit(domain.AuditQuery{Result: string(domain.ResultOK), Limit: 10})
+	if err != nil || total != 2 || evs[0].Target != "half-sec" || evs[1].Target != "whole-sec" {
+		t.Fatalf("unexpected audit ordering: total=%d evs=%+v err=%v", total, evs, err)
+	}
+
+	// 2. Exhausted custom slug share is automatically reclaimed when minting a new share with the same slug.
+	s1, key1, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "One-shot",
+		Slug:       "reclaim-me",
+		TargetType: domain.ShareTargetUpstream,
+		TargetURL:  "http://127.0.0.1:9100/",
+		MaxUses:    1,
+		TTL:        0,
+	}, nil)
+	if err != nil || key1 != "reclaim-me" {
+		t.Fatalf("create s1: %v", err)
+	}
+	// While still active, same slug must conflict.
+	if _, _, err := st.CreateShare(domain.CreateShareInput{
+		Slug:       "reclaim-me",
+		TargetType: domain.ShareTargetUpstream,
+		TargetURL:  "http://127.0.0.1:9100/",
+	}, nil); err == nil {
+		t.Fatal("expected ErrConflict for active slug")
+	}
+	if ok, err := st.ConsumeShareUse(s1.ID); err != nil || !ok {
+		t.Fatalf("consume s1: ok=%v err=%v", ok, err)
+	}
+	// Now exhausted -> slug must be reclaimed seamlessly.
+	s2, key2, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Reclaimed",
+		Slug:       "reclaim-me",
+		TargetType: domain.ShareTargetUpstream,
+		TargetURL:  "http://127.0.0.1:9100/",
+	}, nil)
+	if err != nil || key2 != "reclaim-me" || s2.ID == s1.ID {
+		t.Fatalf("expected reclaimed slug to succeed: s2=%+v err=%v", s2, err)
+	}
+
+	// 3. Updating owner password atomically revokes tracked sessions inside the same SQLite transaction.
+	if _, err := st.InitOwner("owner", "hash-1", "SECRET1"); err != nil {
+		t.Fatal(err)
+	}
+	sess, err := st.CreateSession(1, "127.0.0.1", "UA", "Desktop", 3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newVer, err := st.UpdateOwnerPassword("hash-2")
+	if err != nil || newVer != 2 {
+		t.Fatalf("UpdateOwnerPassword: ver=%d err=%v", newVer, err)
+	}
+	if active, err := st.IsSessionActive(sess.ID, 1); err != nil || active {
+		t.Fatalf("session should be revoked atomically on password change: active=%v err=%v", active, err)
+	}
+	if list, err := st.ListActiveSessions(1); err != nil || len(list) != 0 {
+		t.Fatalf("expected 0 active sessions after password change, got %+v err=%v", list, err)
 	}
 }

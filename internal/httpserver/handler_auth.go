@@ -247,7 +247,7 @@ func (s *Server) resolveSetupMode(r *http.Request, owner *domain.Owner) (setupAu
 		return setupModeFirstBootstrap, auth.PurposeFirstSetup, 0
 	}
 	cookieHdr := r.Header.Get("Cookie")
-	if sess := s.auth.ValidateSession(cookieHdr, owner.SessionVersion); sess.Valid {
+	if sess := s.auth.ValidateSession(cookieHdr, owner.SessionVersion); sess.Valid && (sess.SessionID == "" || s.isTrackedSessionValid(sess.SessionID, owner.SessionVersion, s.auth.ClientIP(r))) {
 		return setupModeRotate, auth.Purpose2FAEnroll, owner.SessionVersion
 	}
 	if !owner.Has2FA() && s.auth.ValidatePending(cookieHdr, auth.Purpose2FAEnroll, owner.SessionVersion) {
@@ -391,7 +391,6 @@ func (s *Server) handleTwoFASetupPost(w http.ResponseWriter, r *http.Request, ow
 		return
 	}
 	if isRotate {
-		_ = s.store.ClearTrackedSessions()
 		s.sessTrack.clear()
 	}
 	_ = s.Reload()

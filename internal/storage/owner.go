@@ -94,6 +94,9 @@ func (s *Store) UpdateOwnerPassword(passwordHash string) (int64, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return 0, domain.ErrNotFound
 	}
+	if _, err := tx.Exec(`UPDATE sessions SET revoked_at = ? WHERE revoked_at = ''`, now); err != nil {
+		return 0, fmt.Errorf("revoke sessions on password update: %w", err)
+	}
 	var ver int64
 	if err := tx.QueryRow(`SELECT session_version FROM owner WHERE id = 1`).Scan(&ver); err != nil {
 		return 0, err
@@ -105,7 +108,8 @@ func (s *Store) UpdateOwnerPassword(passwordHash string) (int64, error) {
 }
 
 // UpdateOwnerTOTP updates the TOTP secret. When bumpSession is true (e.g. CLI
-// reset or rotation), session_version is incremented to revoke existing sessions.
+// reset or rotation), session_version is incremented and all tracked sessions are
+// atomically revoked inside the same transaction.
 func (s *Store) UpdateOwnerTOTP(totpSecret string, bumpSession bool) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -128,6 +132,11 @@ func (s *Store) UpdateOwnerTOTP(totpSecret string, bumpSession bool) (int64, err
 	if n, _ := res.RowsAffected(); n == 0 {
 		return 0, domain.ErrNotFound
 	}
+	if bumpSession {
+		if _, err := tx.Exec(`UPDATE sessions SET revoked_at = ? WHERE revoked_at = ''`, now); err != nil {
+			return 0, fmt.Errorf("revoke sessions on totp update: %w", err)
+		}
+	}
 	var ver int64
 	if err := tx.QueryRow(`SELECT session_version FROM owner WHERE id = 1`).Scan(&ver); err != nil {
 		return 0, err
@@ -138,8 +147,8 @@ func (s *Store) UpdateOwnerTOTP(totpSecret string, bumpSession bool) (int64, err
 	return ver, nil
 }
 
-// RevokeAllSessions increments session_version so every active browser session
-// and pending 2FA cookie is immediately invalidated.
+// RevokeAllSessions atomically increments session_version and revokes all tracked
+// device sessions so every active browser session and pending 2FA cookie is invalidated.
 func (s *Store) RevokeAllSessions() (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -157,6 +166,9 @@ func (s *Store) RevokeAllSessions() (int64, error) {
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return 0, domain.ErrNotFound
+	}
+	if _, err := tx.Exec(`UPDATE sessions SET revoked_at = ? WHERE revoked_at = ''`, now); err != nil {
+		return 0, fmt.Errorf("revoke tracked sessions: %w", err)
 	}
 	var ver int64
 	if err := tx.QueryRow(`SELECT session_version FROM owner WHERE id = 1`).Scan(&ver); err != nil {

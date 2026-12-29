@@ -423,7 +423,7 @@ func parseShareDuration(raw string) (time.Duration, error) {
 
 func resolveShareRef(st *storage.Store, ref string) (*domain.ShareLink, error) {
 	ref = strings.TrimSpace(ref)
-	if strings.HasPrefix(ref, "sh_") {
+	if strings.HasPrefix(ref, domain.ShareIDPrefix) {
 		return st.GetShareLink(ref)
 	}
 	key := extractShareKey(ref)

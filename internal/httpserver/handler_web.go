@@ -70,12 +70,7 @@ func (s *Server) handleRootOrFallback(w http.ResponseWriter, r *http.Request) {
 		sess := s.currentSession(r)
 		if r.Method == http.MethodGet {
 			if svc, rest := snap.MatchBareService(r.URL.Path); svc != nil {
-				mode := svc.EffectiveAccessMode()
-				directLAN := s.isDirectLANRequest(r)
-				canRedirect := (sess.Valid && (mode != domain.AccessLANOnly || directLAN)) ||
-					mode == domain.AccessPublic ||
-					((mode == domain.AccessLAN || mode == domain.AccessLANOnly) && directLAN)
-				if canRedirect {
+				if svc.Authorize(sess.Valid, s.isDirectLANRequest(r), false) == domain.AccessAllow {
 					target := domain.ProxyPrefix + svc.Path + rest
 					if rest == "" {
 						target += "/"

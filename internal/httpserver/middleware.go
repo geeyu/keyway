@@ -95,7 +95,7 @@ func extractBearerToken(r *http.Request) string {
 			return strings.TrimSpace(hdr[7:])
 		}
 	}
-	if q := strings.TrimSpace(r.URL.Query().Get("token")); strings.HasPrefix(q, "kw_") {
+	if q := strings.TrimSpace(r.URL.Query().Get("token")); strings.HasPrefix(q, domain.TokenPrefix) {
 		return q
 	}
 	return ""

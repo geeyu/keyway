@@ -129,3 +129,98 @@ func TestValidatePublicOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceAuthorizeMatrix(t *testing.T) {
+	cases := []struct {
+		name      string
+		mode      AccessMode
+		wsEnabled bool
+		authed    bool
+		directLAN bool
+		isWS      bool
+		want      AccessDecision
+	}{
+		{"private anon http", AccessPrivate, true, false, false, false, AccessRequireAuth},
+		{"private lan anon http", AccessPrivate, true, false, true, false, AccessRequireAuth},
+		{"private anon ws disabled hides ws state", AccessPrivate, false, false, false, true, AccessRequireAuth},
+		{"private authed ws disabled", AccessPrivate, false, true, false, true, AccessForbiddenWS},
+		{"private authed ws enabled", AccessPrivate, true, true, false, true, AccessAllow},
+		{"lan direct anon http", AccessLAN, true, false, true, false, AccessAllow},
+		{"lan direct anon ws", AccessLAN, true, false, true, true, AccessAllow},
+		{"lan public anon http", AccessLAN, true, false, false, false, AccessRequireAuth},
+		{"lan public authed http", AccessLAN, true, true, false, false, AccessAllow},
+		{"lan_only public authed forbidden", AccessLANOnly, true, true, false, false, AccessForbiddenLAN},
+		{"lan_only direct anon allow", AccessLANOnly, true, false, true, false, AccessAllow},
+		{"public public anon http allow", AccessPublic, true, false, false, false, AccessAllow},
+		{"public public anon ws denied", AccessPublic, true, false, false, true, AccessRequireAuth},
+		{"public direct anon ws allow", AccessPublic, true, false, true, true, AccessAllow},
+		{"public public authed ws allow", AccessPublic, true, true, false, true, AccessAllow},
+	}
+	for _, tc := range cases {
+		svc := Service{AccessMode: tc.mode, WebSocket: tc.wsEnabled}
+		if got := svc.Authorize(tc.authed, tc.directLAN, tc.isWS); got != tc.want {
+			t.Errorf("%s: Authorize(%v,%v,%v) = %v, want %v", tc.name, tc.authed, tc.directLAN, tc.isWS, got, tc.want)
+		}
+	}
+}
+
+func TestValidatePasswordAndTokenExpireDays(t *testing.T) {
+	if err := ValidatePassword("short"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("short password should fail: %v", err)
+	}
+	if err := ValidatePassword(strings.Repeat("a", MaxPasswordBytes+1)); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("oversized password (>72 bytes) should fail: %v", err)
+	}
+	if err := ValidatePassword("ValidPass!2026"); err != nil {
+		t.Fatalf("valid password failed: %v", err)
+	}
+	if err := ValidateTokenExpireDays(-1); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("negative expire_days should fail: %v", err)
+	}
+	if err := ValidateTokenExpireDays(MaxTokenExpireDays + 1); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("excessive expire_days should fail: %v", err)
+	}
+	if err := ValidateTokenExpireDays(90); err != nil {
+		t.Fatalf("valid expire_days failed: %v", err)
+	}
+	if err := ValidateHostSyntax("8.8.8.8"); !errors.Is(err, ErrDisallowedHost) {
+		t.Fatalf("public literal IP should fail ValidateHostSyntax: %v", err)
+	}
+	if err := ValidateHostSyntax("127.0.0.1"); err != nil {
+		t.Fatalf("loopback should pass ValidateHostSyntax: %v", err)
+	}
+}
+
+func TestValidateTrustedProxyMultiCIDRAndStaticSwitch(t *testing.T) {
+	got, err := ValidateTrustedProxy("127.0.0.1/32, ::1, 127.0.0.1")
+	if err != nil || got != "127.0.0.1/32,::1/128" {
+		t.Fatalf("ValidateTrustedProxy multi = %q err=%v", got, err)
+	}
+	if !IsTrustedProxyTooBroad("127.0.0.1/32,0.0.0.0/0") {
+		t.Fatal("expected 0.0.0.0/0 in list to be flagged too broad")
+	}
+	if IsTrustedProxyTooBroad("127.0.0.1/32,::1/128") {
+		t.Fatal("narrow loopback CIDRs must not be flagged too broad")
+	}
+
+	staticSvc, err := PrepareNewService(nil, Service{
+		Name:        "Static Docs",
+		Scheme:      SchemeStatic,
+		BackendPath: "/var/www/docs",
+	}, nil)
+	if err != nil {
+		t.Fatalf("prepare static: %v", err)
+	}
+	// Attempting to enable WebSocket on a static service must remain false.
+	wsTrue := true
+	patchedStatic, err := ApplyServicePatch([]Service{staticSvc}, staticSvc.ID, ServicePatch{WebSocket: &wsTrue}, nil)
+	if err != nil || patchedStatic.WebSocket {
+		t.Fatalf("static service must keep WebSocket=false, got ws=%v err=%v", patchedStatic.WebSocket, err)
+	}
+	// Switching static -> http without a valid port must be rejected (no port=0 persisted).
+	httpScheme := "http"
+	host := "127.0.0.1"
+	if _, err := ApplyServicePatch([]Service{staticSvc}, staticSvc.ID, ServicePatch{Scheme: &httpScheme, Host: &host}, nil); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when switching static -> http without port, got %v", err)
+	}
+}
