@@ -154,7 +154,7 @@ func TestSessionsPasskeysSharesAndBackup(t *testing.T) {
 		t.Fatalf("ListPasskeys = %+v err=%v", pks, err)
 	}
 
-	// 3. Share links (usage cap + cascade delete)
+	// 3. Share links (polymorphic decoupled shares + permanent + usage cap + cascade delete)
 	svc, err := st.AddService(domain.Service{Name: "Notes", Port: 9100, Icon: "preset:doc"}, nil)
 	if err != nil {
 		t.Fatalf("AddService: %v", err)
@@ -163,26 +163,48 @@ func TestSessionsPasskeysSharesAndBackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateShareLink: %v", err)
 	}
-	redeemed, err := st.RedeemShareLink(raw)
-	if err != nil || redeemed == nil || redeemed.ID != link.ID || redeemed.UsedCount != 1 {
-		t.Fatalf("first RedeemShareLink = %+v err=%v", redeemed, err)
+	found, err := st.LookupShareByKey(raw)
+	if err != nil || found == nil || found.ID != link.ID || found.UsedCount != 0 {
+		t.Fatalf("LookupShareByKey = %+v err=%v", found, err)
 	}
-	if again, err := st.RedeemShareLink(raw); err != nil || again != nil {
-		t.Fatalf("second RedeemShareLink past max_uses should be nil, got %+v err=%v", again, err)
+	if ok, err := st.ConsumeShareUse(link.ID); err != nil || !ok {
+		t.Fatalf("first ConsumeShareUse = %v err=%v", ok, err)
 	}
-	if ok, _ := st.IsShareActive(link.ID, svc.ID, false); !ok {
-		t.Fatal("redeemed share should still be active for HTTP")
+	if ok, err := st.ConsumeShareUse(link.ID); err != nil || ok {
+		t.Fatalf("second ConsumeShareUse past max_uses should be false, got %v err=%v", ok, err)
 	}
-	if ok, _ := st.IsShareActive(link.ID, svc.ID, true); ok {
-		t.Fatal("share with allow_ws=false must reject WS")
+	// Permanent standalone upstream share (decoupled from services!)
+	permLink, permKey, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Permanent Upstream",
+		Slug:       "perm-demo",
+		TargetType: domain.ShareTargetUpstream,
+		TargetURL:  "http://127.0.0.1:9100/demo/",
+		Network:    domain.ShareNetworkPublic,
+		Capability: domain.ShareCapReadOnly,
+		TTL:        0,
+	}, nil)
+	if err != nil || permKey != "perm-demo" || !permLink.IsPermanent() {
+		t.Fatalf("CreateShare permanent = %+v key=%q err=%v", permLink, permKey, err)
+	}
+	// lan_only service MUST reject network=public share
+	lanOnlySvc, err := st.AddService(domain.Service{Name: "Secret LAN", Port: 9101, AccessMode: domain.AccessLANOnly}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.CreateShare(domain.CreateShareInput{
+		TargetType: domain.ShareTargetService,
+		ServiceID:  lanOnlySvc.ID,
+		Network:    domain.ShareNetworkPublic,
+	}, nil); err == nil {
+		t.Fatal("expected lan_only service to reject network=public share")
 	}
 
-	// 4. DBStats & VACUUM INTO backup snapshot
+	// 4. DBStats & VACUUM INTO backup snapshot (counts permanent shares too!)
 	stats, err := st.DBStats(1)
 	if err != nil {
 		t.Fatalf("DBStats: %v", err)
 	}
-	if stats.FileBytes <= 0 || stats.Services != 1 || stats.ActiveSessions != 1 || stats.Passkeys != 1 || stats.ActiveShares != 1 {
+	if stats.FileBytes <= 0 || stats.Services != 2 || stats.ActiveSessions != 1 || stats.Passkeys != 1 || stats.ActiveShares != 2 {
 		t.Fatalf("unexpected DBStats: %+v", stats)
 	}
 
@@ -196,17 +218,20 @@ func TestSessionsPasskeysSharesAndBackup(t *testing.T) {
 	}
 	defer snapDB.Close()
 	var svcCount int
-	if err := snapDB.QueryRow(`SELECT COUNT(*) FROM services`).Scan(&svcCount); err != nil || svcCount != 1 {
+	if err := snapDB.QueryRow(`SELECT COUNT(*) FROM services`).Scan(&svcCount); err != nil || svcCount != 2 {
 		t.Fatalf("snapshot services count = %d err=%v", svcCount, err)
 	}
 
-	// Cascade delete share links when deleting service.
+	// Cascade delete service share links when deleting service (standalone upstream share stays!).
 	if err := st.DeleteService(svc.ID); err != nil {
 		t.Fatalf("DeleteService: %v", err)
 	}
 	shares, err := st.ListShareLinks("")
-	if err != nil || len(shares) != 0 {
-		t.Fatalf("expected share_links cascade deleted, got %+v err=%v", shares, err)
+	if err != nil || len(shares) != 1 || shares[0].ID != permLink.ID {
+		t.Fatalf("expected only standalone share to remain, got %+v err=%v", shares, err)
+	}
+	if err := st.RevokeShareLink("perm-demo"); err != nil {
+		t.Fatalf("RevokeShareLink by slug: %v", err)
 	}
 	if err := st.DeletePasskey(pk.ID); err != nil {
 		t.Fatalf("DeletePasskey: %v", err)

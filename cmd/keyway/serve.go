@@ -158,7 +158,7 @@ func runServe(args []string) error {
 	log.Printf("Keyway %s listening on %s://%s", version, scheme, addr)
 	log.Printf("database: %s (%d service(s))", st.Path(), len(snap.Services))
 	if snap.Owner == nil {
-		log.Printf("first-run setup required: open %s://%s/setup or run `keyway init`", scheme, addr)
+		log.Printf("first-run setup required: open %s://%s/_/auth/setup or run `keyway init`", scheme, addr)
 	}
 	if snap.Settings.TrustedProxy != "" {
 		if domain.IsTrustedProxyTooBroad(snap.Settings.TrustedProxy) {

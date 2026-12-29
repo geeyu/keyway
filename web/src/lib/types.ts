@@ -98,16 +98,28 @@ export interface AccessToken {
   last_used_at?: string;
 }
 
+export type ShareNetwork = 'public' | 'lan';
+export type ShareGate = 'open' | 'secret' | 'passcode';
+export type ShareCapability = 'readonly' | 'interactive' | 'realtime';
+export type ShareTargetType = 'service' | 'upstream' | 'static';
+
 export interface ShareLink {
   id: string;
-  service_id: string;
   name: string;
+  slug?: string;
+  target_type: ShareTargetType;
+  service_id?: string;
   target_path?: string;
+  target_url?: string;
+  network: ShareNetwork;
+  gate: ShareGate;
+  capability: ShareCapability;
+  has_passcode: boolean;
   allow_ws: boolean;
   max_uses: number;
   used_count: number;
   created_at: string;
-  expires_at: string;
+  expires_at?: string;
 }
 
 export interface SharePageContext {

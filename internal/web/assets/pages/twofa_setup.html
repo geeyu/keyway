@@ -19,14 +19,14 @@
     {{end}}
     {{if .Data.Secret}}
     <div class="qr-box">
-      <img src="/2fa/qr" alt="TOTP 绑定二维码" width="176" height="176">
+      <img src="/_/auth/2fa/qr" alt="TOTP 绑定二维码" width="176" height="176">
       <div class="secret-pill">
         <code id="totp-secret" class="mono">{{.Data.Secret}}</code>
         <button type="button" class="btn btn-sm" id="copy-secret">复制密钥</button>
       </div>
     </div>
     {{end}}
-    <form method="POST" action="/2fa/setup" class="auth-form">
+    <form method="POST" action="/_/auth/2fa/setup" class="auth-form">
       <input type="hidden" name="next" value="{{.Data.Next}}">
       {{if .Data.IsRotate}}
       <div class="field">
@@ -47,7 +47,7 @@
       <button type="submit" class="btn btn-primary btn-lg btn-block">确认并启用</button>
     </form>
     {{if .Data.IsRotate}}
-    <p class="auth-foot"><a href="/#security">取消并返回安全设置</a></p>
+    <p class="auth-foot"><a href="/_/#security">取消并返回安全设置</a></p>
     {{end}}
   </div>
 </main>

@@ -17,7 +17,7 @@
     {{if .Data.Error}}
     <div class="alert alert-danger" role="alert" style="margin-bottom:16px">{{.Data.Error}}</div>
     {{end}}
-    <form method="POST" action="/login/2fa" class="auth-form" id="twofa-form">
+    <form method="POST" action="/_/auth/2fa" class="auth-form" id="twofa-form">
       <input type="hidden" name="next" value="{{.Data.Next}}">
       <div class="field">
         <label for="code">6 位动态码</label>
@@ -31,7 +31,7 @@
       </div>
       <button type="submit" class="btn btn-primary btn-lg btn-block">验证并登录</button>
     </form>
-    <p class="auth-foot"><a href="/login">返回重新输入密码</a></p>
+    <p class="auth-foot"><a href="/_/auth/login">返回重新输入密码</a></p>
   </div>
 </main>
 <script>

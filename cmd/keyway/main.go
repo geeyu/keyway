@@ -206,7 +206,7 @@ func runPasswd(args []string) error {
 		return err
 	}
 	if owner == nil {
-		return fmt.Errorf("gateway not initialized yet; run `keyway init` or open /setup in browser")
+		return fmt.Errorf("gateway not initialized yet; run `keyway init` or open /_/auth/setup in browser")
 	}
 
 	pw, err := promptNewPassword()
@@ -671,7 +671,7 @@ func runNotifyCmd(args []string) error {
 	dataDir := fs.String("data-dir", defaultDataDir(), "Data directory")
 	title := fs.String("title", "", "Notification title")
 	body := fs.String("body", "", "Notification body text")
-	targetURL := fs.String("url", "/", "Target URL path inside Keyway (e.g. / or /app/demo)")
+	targetURL := fs.String("url", "/_/", "Target URL path inside Keyway (e.g. /_/ or /_/app/demo)")
 	tag := fs.String("tag", "", "Optional notification collapse tag")
 	asJSON := fs.Bool("json", false, "Output delivery result as JSON")
 	if err := fs.Parse(args); err != nil {
@@ -681,7 +681,7 @@ func runNotifyCmd(args []string) error {
 		if fs.NArg() > 0 {
 			*body = strings.Join(fs.Args(), " ")
 		} else {
-			return fmt.Errorf("usage: keyway notify --title <title> --body <message> [--url /app/...]")
+			return fmt.Errorf("usage: keyway notify --title <title> --body <message> [--url /_/app/...]")
 		}
 	}
 

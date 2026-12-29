@@ -9,7 +9,7 @@ export function BackupSheet({ open, onOpenChange }: { open: boolean; onOpenChang
 
   useEffect(() => {
     if (!open) return;
-    api<{ db?: DBStats }>('/api/backup/stats')
+    api<{ db?: DBStats }>('/_/api/backup/stats')
       .then((res) => setDb(res.db || null))
       .catch(() => {});
   }, [open]);
@@ -34,7 +34,7 @@ export function BackupSheet({ open, onOpenChange }: { open: boolean; onOpenChang
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <a
-            href="/api/backup/config"
+            href="/_/api/backup/config"
             download=""
             className="kw-btn-sec h-10 text-[var(--font-size-meta)]"
           >
@@ -42,7 +42,7 @@ export function BackupSheet({ open, onOpenChange }: { open: boolean; onOpenChang
             <span>导出配置 JSON</span>
           </a>
           <a
-            href="/api/backup/db"
+            href="/_/api/backup/db"
             download=""
             className="kw-btn-primary h-10 text-[var(--font-size-meta)]"
           >

@@ -12,11 +12,11 @@ import (
 )
 
 // handleAppShell serves per-service standalone PWA App Shells, dynamic manifests,
-// and crisp generated native PNG app icons:
-//   - GET /app/<slug>                        -> full-screen native-feeling App Shell
-//   - GET /app/<slug>/manifest.webmanifest   -> per-service PWA manifest (start_url=/app/<slug>)
-//   - GET /app/<slug>/icon-192.png           -> 192x192 iOS/Android PNG App icon
-//   - GET /app/<slug>/icon-512.png           -> 512x512 high-res PNG App icon
+// and crisp generated native PNG app icons under /_/app/<slug>:
+//   - GET /_/app/<slug>                        -> full-screen native-feeling App Shell
+//   - GET /_/app/<slug>/manifest.webmanifest   -> per-service PWA manifest (start_url=/_/app/<slug>)
+//   - GET /_/app/<slug>/icon-192.png           -> 192x192 iOS/Android PNG App icon
+//   - GET /_/app/<slug>/icon-512.png           -> 512x512 high-res PNG App icon
 func (s *Server) handleAppShell(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -24,14 +24,14 @@ func (s *Server) handleAppShell(w http.ResponseWriter, r *http.Request) {
 	}
 	snap := s.router.Snapshot()
 	if snap.Owner == nil {
-		http.Redirect(w, r, "/setup", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/setup", http.StatusFound)
 		return
 	}
 
-	rest := strings.TrimPrefix(r.URL.Path, "/app/")
+	rest := strings.TrimPrefix(r.URL.Path, domain.SystemPrefix+"/app/")
 	rest = strings.Trim(rest, "/")
 	if rest == "" {
-		http.Redirect(w, r, "/", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/", http.StatusFound)
 		return
 	}
 
@@ -79,11 +79,7 @@ func (s *Server) handleAppShell(w http.ResponseWriter, r *http.Request) {
 
 	sess := s.currentSession(r)
 	authedBySession := sess.Valid
-	authedByShare := false
-	if !authedBySession {
-		authedByShare = s.verifyShareCookie(r, target, false)
-	}
-	canAccess := authedBySession || authedByShare ||
+	canAccess := authedBySession ||
 		mode == domain.AccessPublic ||
 		((mode == domain.AccessLAN || mode == domain.AccessLANOnly) && directLAN)
 
@@ -122,9 +118,9 @@ func (s *Server) handleAppShell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Main App Shell page (/app/<slug>).
+	// Main App Shell page (/_/app/<slug>).
 	if !canAccess {
-		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 		return
 	}
 	if authedBySession {
@@ -137,7 +133,7 @@ func (s *Server) handleAppShell(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Set-Cookie", c)
 	}
 
-	appPath := "/app/" + slug
+	appPath := domain.SystemPrefix + "/app/" + slug
 	pubAppURL := appPath
 	if pub := strings.TrimRight(snap.Settings.PublicOrigin, "/"); pub != "" {
 		pubAppURL = pub + appPath
@@ -157,7 +153,7 @@ func (s *Server) handleAppShell(w http.ResponseWriter, r *http.Request) {
 		others = make([]web.AppQuickItem, 0, len(snap.Services))
 		for _, svc := range snap.Services {
 			sSlug := strings.Trim(svc.Path, "/")
-			sAppURL := "/app/" + sSlug
+			sAppURL := domain.SystemPrefix + "/app/" + sSlug
 			others = append(others, web.AppQuickItem{
 				ID:      svc.ID,
 				Name:    svc.Name,

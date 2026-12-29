@@ -150,7 +150,7 @@ func (s *Server) handleAPISessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAPISessionByID(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/sessions/")
+	id := strings.TrimPrefix(r.URL.Path, domain.SystemPrefix+"/api/sessions/")
 	if id == "" || strings.Contains(id, "/") {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return

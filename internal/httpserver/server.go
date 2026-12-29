@@ -50,6 +50,7 @@ type Server struct {
 	pkStore      *passkeyChallengeStore
 	loginLimiter *auth.RateLimiter
 	totpLimiter  *auth.RateLimiter
+	shareLimiter *auth.RateLimiter
 	opts         Options
 }
 
@@ -86,6 +87,7 @@ func New(store *storage.Store, opts Options) (*Server, error) {
 		pkStore:      newPasskeyChallengeStore(),
 		loginLimiter: auth.NewRateLimiter(10, 15*time.Minute),
 		totpLimiter:  auth.NewRateLimiter(10, 15*time.Minute),
+		shareLimiter: auth.NewRateLimiter(10, 15*time.Minute),
 		opts:         opts,
 	}
 	prober.SetOnUpdate(func(h map[string]domain.HealthState) {
@@ -98,9 +100,9 @@ func New(store *storage.Store, opts Options) (*Server, error) {
 		if !s.router.Snapshot().Settings.PushHealthAlerts {
 			return
 		}
-		targetURL := "/"
+		targetURL := domain.SystemPrefix + "/"
 		if t.ServicePath != "" {
-			targetURL = "/app" + t.ServicePath
+			targetURL = domain.SystemPrefix + "/app" + t.ServicePath
 		}
 		if t.To == "down" {
 			detail := "后端服务探测不可达，请检查宿主机或端口状态。"
@@ -228,30 +230,32 @@ func (s *Server) Snapshot() *router.Snapshot { return s.router.Snapshot() }
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
-	// Health endpoint for deployment verification & monitoring.
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+	// System control plane — ALL gateway endpoints live strictly under /_/*
+	mux.HandleFunc(domain.SystemPrefix+"/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      true,
 			"version": s.opts.Version,
 		})
 	})
 
-	// Static versioned embedded UI assets, Vite React SPA chunks, PWA manifest/SW & app icons.
-	mux.Handle("/_/assets/", s.web.AssetHandler())
-	mux.Handle("/_/dist/", s.web.DistHandler())
+	// Static versioned embedded UI assets, Vite React SPA chunks & app icons.
+	mux.Handle(domain.SystemPrefix+"/assets/", s.web.AssetHandler())
+	mux.Handle(domain.SystemPrefix+"/dist/", s.web.DistHandler())
 	iconETag := `"` + s.web.AssetVersion() + `"`
-	mux.HandleFunc("/_/icon-192.png", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(domain.SystemPrefix+"/icon-192.png", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("ETag", iconETag)
 		w.Header().Set("Cache-Control", "public, max-age=300")
 		_, _ = w.Write(s.web.IconPNG(192))
 	})
-	mux.HandleFunc("/_/icon-512.png", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(domain.SystemPrefix+"/icon-512.png", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("ETag", iconETag)
 		w.Header().Set("Cache-Control", "public, max-age=300")
 		_, _ = w.Write(s.web.IconPNG(512))
 	})
+
+	// Web-standard root files required by browsers & iOS PWA.
 	serveAppleTouch := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		w.Header().Set("ETag", iconETag)
@@ -278,63 +282,67 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write(s.web.FaviconPNG())
 	})
 
-	// First-run setup & authentication endpoints.
-	mux.HandleFunc("/setup", s.handleSetup)
-	mux.HandleFunc("/login", s.handleLoginRoute)
-	mux.HandleFunc("/login/2fa", s.handleTwoFA)
-	mux.HandleFunc("/login/passkey/begin", s.handlePasskeyLoginBegin)
-	mux.HandleFunc("/login/passkey/finish", s.handlePasskeyLoginFinish)
-	mux.HandleFunc("/2fa/setup", s.handleTwoFASetup)
-	mux.HandleFunc("/2fa/qr", s.handleTwoFAQr)
-	mux.HandleFunc("/logout", s.handleLogout)
+	// System auth flows: /_/auth/*
+	mux.HandleFunc(domain.SystemPrefix+"/auth/setup", s.handleSetup)
+	mux.HandleFunc(domain.SystemPrefix+"/auth/login", s.handleLoginRoute)
+	mux.HandleFunc(domain.SystemPrefix+"/auth/2fa", s.handleTwoFA)
+	mux.HandleFunc(domain.SystemPrefix+"/auth/passkey/begin", s.handlePasskeyLoginBegin)
+	mux.HandleFunc(domain.SystemPrefix+"/auth/passkey/finish", s.handlePasskeyLoginFinish)
+	mux.HandleFunc(domain.SystemPrefix+"/auth/2fa/setup", s.handleTwoFASetup)
+	mux.HandleFunc(domain.SystemPrefix+"/auth/2fa/qr", s.handleTwoFAQr)
+	mux.HandleFunc(domain.SystemPrefix+"/auth/logout", s.handleLogout)
+	mux.HandleFunc(domain.SystemPrefix+"/auth/share-unlock", s.handleShareUnlock)
 
-	// Temporary single-service share redemption: /s/<raw_token>
-	mux.HandleFunc("/s/", s.handleShareRedeem)
+	// Per-service standalone PWA App Shell, manifest & icons: /_/app/<slug>[/manifest.webmanifest|/icon-*.png]
+	mux.HandleFunc(domain.SystemPrefix+"/app/", s.handleAppShell)
 
-	// Per-service standalone PWA App Shell, manifest, and native app icons: /app/<slug>[/manifest.webmanifest|/icon-*.png]
-	mux.HandleFunc("/app/", s.handleAppShell)
+	// Gateway REST API & SSE endpoints: /_/api/* (completely isolated from proxied backend /api/*)
+	mux.HandleFunc(domain.SystemPrefix+"/api/events", s.requireAPI(s.handleAPIEvents))
+	mux.HandleFunc(domain.SystemPrefix+"/api/services", s.requireAPI(s.handleAPIServices))
+	mux.HandleFunc(domain.SystemPrefix+"/api/services/layout", s.requireAPI(s.handleAPIServicesLayout))
+	mux.HandleFunc(domain.SystemPrefix+"/api/services/test", s.requireAPI(s.handleAPIServicesTest))
+	mux.HandleFunc(domain.SystemPrefix+"/api/services/", s.handleAPIServicesSub)
+	mux.HandleFunc(domain.SystemPrefix+"/api/health", s.requireAPI(s.handleAPIHealth))
+	mux.HandleFunc(domain.SystemPrefix+"/api/stats", s.requireAPI(s.handleAPIStats))
+	mux.HandleFunc(domain.SystemPrefix+"/api/audit", s.requireAPI(s.handleAPIAudit))
+	mux.HandleFunc(domain.SystemPrefix+"/api/settings", s.requireAPI(s.handleAPISettings))
+	mux.HandleFunc(domain.SystemPrefix+"/api/tokens", s.requireAPI(s.handleAPITokens))
+	mux.HandleFunc(domain.SystemPrefix+"/api/tokens/", s.requireAPI(s.handleAPITokenByID))
+	mux.HandleFunc(domain.SystemPrefix+"/api/shares", s.requireAPI(s.handleAPIShares))
+	mux.HandleFunc(domain.SystemPrefix+"/api/shares/", s.requireAPI(s.handleAPIShareByID))
+	mux.HandleFunc(domain.SystemPrefix+"/api/sessions", s.requireAPI(s.handleAPISessions))
+	mux.HandleFunc(domain.SystemPrefix+"/api/sessions/", s.requireAPI(s.handleAPISessionByID))
+	mux.HandleFunc(domain.SystemPrefix+"/api/passkeys", s.requireAPI(s.handleAPIPasskeys))
+	mux.HandleFunc(domain.SystemPrefix+"/api/passkeys/begin", s.requireAPI(s.handleAPIPasskeyBegin))
+	mux.HandleFunc(domain.SystemPrefix+"/api/passkeys/finish", s.requireAPI(s.handleAPIPasskeyFinish))
+	mux.HandleFunc(domain.SystemPrefix+"/api/passkeys/", s.requireAPI(s.handleAPIPasskeyByID))
+	mux.HandleFunc(domain.SystemPrefix+"/api/backup/stats", s.requireAPI(s.handleAPIBackupStats))
+	mux.HandleFunc(domain.SystemPrefix+"/api/backup/config", s.requireAPI(s.handleAPIBackupConfig))
+	mux.HandleFunc(domain.SystemPrefix+"/api/backup/db", s.requireAPI(s.handleAPIBackupDB))
+	mux.HandleFunc(domain.SystemPrefix+"/api/system/ports", s.requireAPI(s.handleAPISystemPorts))
+	mux.HandleFunc(domain.SystemPrefix+"/api/system/qr", s.requireAPI(s.handleSystemQR))
+	mux.HandleFunc(domain.SystemPrefix+"/api/system/update-check", s.requireAPI(s.handleSystemUpdateCheck))
+	mux.HandleFunc(domain.SystemPrefix+"/api/push/config", s.requireAPI(s.handleAPIPushConfig))
+	mux.HandleFunc(domain.SystemPrefix+"/api/push/subscribe", s.requireAPI(s.handleAPIPushSubscribe))
+	mux.HandleFunc(domain.SystemPrefix+"/api/push/subscriptions/", s.requireAPI(s.handleAPIPushSubscriptionByID))
+	mux.HandleFunc(domain.SystemPrefix+"/api/push/test", s.requireAPI(s.handleAPIPushTest))
+	mux.HandleFunc(domain.SystemPrefix+"/api/push/notify", s.handleAPIPushNotify)
+	mux.HandleFunc(domain.SystemPrefix+"/api/account/password", s.requireAPI(s.handleAPIAccountPassword))
+	mux.HandleFunc(domain.SystemPrefix+"/api/account/revoke-sessions", s.requireAPI(s.handleAPIRevokeSessions))
 
-	// Gateway REST API & SSE endpoints (exact registration before /api/ proxy catch-all).
-	mux.HandleFunc("/api/events", s.requireAPI(s.handleAPIEvents))
-	mux.HandleFunc("/api/services", s.requireAPI(s.handleAPIServices))
-	mux.HandleFunc("/api/services/layout", s.requireAPI(s.handleAPIServicesLayout))
-	mux.HandleFunc("/api/services/test", s.requireAPI(s.handleAPIServicesTest))
-	mux.HandleFunc("/api/services/", s.handleAPIServicesSub)
-	mux.HandleFunc("/api/health", s.requireAPI(s.handleAPIHealth))
-	mux.HandleFunc("/api/stats", s.requireAPI(s.handleAPIStats))
-	mux.HandleFunc("/api/audit", s.requireAPI(s.handleAPIAudit))
-	mux.HandleFunc("/api/settings", s.requireAPI(s.handleAPISettings))
-	mux.HandleFunc("/api/tokens", s.requireAPI(s.handleAPITokens))
-	mux.HandleFunc("/api/tokens/", s.requireAPI(s.handleAPITokenByID))
-	mux.HandleFunc("/api/shares", s.requireAPI(s.handleAPIShares))
-	mux.HandleFunc("/api/shares/", s.requireAPI(s.handleAPIShareByID))
-	mux.HandleFunc("/api/sessions", s.requireAPI(s.handleAPISessions))
-	mux.HandleFunc("/api/sessions/", s.requireAPI(s.handleAPISessionByID))
-	mux.HandleFunc("/api/passkeys", s.requireAPI(s.handleAPIPasskeys))
-	mux.HandleFunc("/api/passkeys/begin", s.requireAPI(s.handleAPIPasskeyBegin))
-	mux.HandleFunc("/api/passkeys/finish", s.requireAPI(s.handleAPIPasskeyFinish))
-	mux.HandleFunc("/api/passkeys/", s.requireAPI(s.handleAPIPasskeyByID))
-	mux.HandleFunc("/api/backup/stats", s.requireAPI(s.handleAPIBackupStats))
-	mux.HandleFunc("/api/backup/config", s.requireAPI(s.handleAPIBackupConfig))
-	mux.HandleFunc("/api/backup/db", s.requireAPI(s.handleAPIBackupDB))
-	mux.HandleFunc("/api/system/ports", s.requireAPI(s.handleAPISystemPorts))
-	mux.HandleFunc("/api/system/qr", s.requireAPI(s.handleSystemQR))
-	mux.HandleFunc("/api/system/update-check", s.requireAPI(s.handleSystemUpdateCheck))
-	mux.HandleFunc("/api/push/config", s.requireAPI(s.handleAPIPushConfig))
-	mux.HandleFunc("/api/push/subscribe", s.requireAPI(s.handleAPIPushSubscribe))
-	mux.HandleFunc("/api/push/subscriptions/", s.requireAPI(s.handleAPIPushSubscriptionByID))
-	mux.HandleFunc("/api/push/test", s.requireAPI(s.handleAPIPushTest))
-	mux.HandleFunc("/api/push/notify", s.handleAPIPushNotify)
-	mux.HandleFunc("/api/account/password", s.requireAPI(s.handleAPIAccountPassword))
-	mux.HandleFunc("/api/account/revoke-sessions", s.requireAPI(s.handleAPIRevokeSessions))
+	// Keyway System Console UI: /_/ (and /_ -> /_/)
+	mux.HandleFunc(domain.SystemPrefix, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, domain.SystemPrefix+"/", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc(domain.SystemPrefix+"/", s.handleConsole)
 
-	// Unmatched /api/* -> forward to proxied backend (e.g. SPA calling /api/...)
-	mux.HandleFunc("/api/", s.handleFallbackAPIProxy)
+	// Decoupled Share data plane: /s/<key>/...
+	mux.HandleFunc(domain.SharePrefix+"/", s.handleShareProxy)
 
-	// Primary prefix proxy route: /p/<service-path>/...
-	mux.HandleFunc("/p/", s.handlePrefixProxy)
+	// Persistent Service proxy data plane: /p/<service-path>/...
+	mux.HandleFunc(domain.ProxyPrefix+"/", s.handlePrefixProxy)
 
-	// Root & catch-all dispatch.
+	// Root & unmatched fallback dispatch (backend /api/* flows cleanly here with zero collision).
 	mux.HandleFunc("/", s.handleRootOrFallback)
 
 	return s.withRecovery(mux)
@@ -400,5 +408,9 @@ func validNextPath(next string) bool {
 	if strings.HasPrefix(next, "//") || !strings.HasPrefix(next, "/") {
 		return false
 	}
-	return next == "/" || strings.HasPrefix(next, domain.ProxyPrefix+"/") || strings.HasPrefix(next, "/app/")
+	return next == "/" ||
+		next == domain.SystemPrefix+"/" ||
+		strings.HasPrefix(next, domain.ProxyPrefix+"/") ||
+		strings.HasPrefix(next, domain.SystemPrefix+"/app/") ||
+		strings.HasPrefix(next, domain.SharePrefix+"/")
 }

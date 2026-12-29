@@ -62,41 +62,30 @@ func TestStaticServiceDirectoryAndSingleFileAndSecurity(t *testing.T) {
 	}
 	_ = srv.Reload()
 
-	// 1. Private static dir blocks anonymous access (redirects to /login)
+	// 1. Private static dir blocks anonymous access (redirects to /_/auth/login)
 	rrAnon := httptest.NewRecorder()
 	reqAnon := httptest.NewRequest(http.MethodGet, "/p/st-dir/", nil)
 	reqAnon.RemoteAddr = "203.0.113.10:1234"
 	h.ServeHTTP(rrAnon, reqAnon)
-	if rrAnon.Code != http.StatusFound || !strings.HasPrefix(rrAnon.Header().Get("Location"), "/login") {
-		t.Fatalf("anonymous private static = %d loc=%q, want 302 /login", rrAnon.Code, rrAnon.Header().Get("Location"))
+	if rrAnon.Code != http.StatusFound || !strings.HasPrefix(rrAnon.Header().Get("Location"), "/_/auth/login") {
+		t.Fatalf("anonymous private static = %d loc=%q, want 302 /_/auth/login", rrAnon.Code, rrAnon.Header().Get("Location"))
 	}
 
-	// 2. Redeem /s/<token> for private static dir -> serves index.html, nested Range 206, blocks symlink escape
+	// 2. Path-native /s/<token>/ for private static dir -> serves index.html, nested Range 206, blocks symlink escape
 	_, raw, err := st.CreateShareLinkWithPath(dirSvc.ID, "Dir Share", "", false, 0, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rrRedeem := httptest.NewRecorder()
-	h.ServeHTTP(rrRedeem, httptest.NewRequest(http.MethodGet, "/s/"+raw, nil))
-	if rrRedeem.Code != http.StatusFound || rrRedeem.Header().Get("Location") != "/p/st-dir/" {
-		t.Fatalf("redeem static = %d loc=%q", rrRedeem.Code, rrRedeem.Header().Get("Location"))
-	}
-	ck := cookieHeaderFrom(rrRedeem.Result())
-
-	// Missing trailing slash redirects cleanly to /p/st-dir/
+	// Missing trailing slash redirects to /s/<token>/ (stays under /s/)
 	rrNoSlash := httptest.NewRecorder()
-	reqNoSlash := httptest.NewRequest(http.MethodGet, "/p/st-dir", nil)
-	reqNoSlash.Header.Set("Cookie", ck)
-	h.ServeHTTP(rrNoSlash, reqNoSlash)
-	if rrNoSlash.Code != http.StatusMovedPermanently || rrNoSlash.Header().Get("Location") != "/p/st-dir/" {
-		t.Fatalf("no-slash redirect = %d loc=%q", rrNoSlash.Code, rrNoSlash.Header().Get("Location"))
+	h.ServeHTTP(rrNoSlash, httptest.NewRequest(http.MethodGet, "/s/"+raw, nil))
+	if rrNoSlash.Code != http.StatusFound || rrNoSlash.Header().Get("Location") != "/s/"+raw+"/" {
+		t.Fatalf("no-slash share redirect = %d loc=%q", rrNoSlash.Code, rrNoSlash.Header().Get("Location"))
 	}
 
-	// Index HTML returns 200 with Cache-Control: no-cache
+	// Index HTML returns 200 directly at /s/<token>/ with Cache-Control: no-cache
 	rrIdx := httptest.NewRecorder()
-	reqIdx := httptest.NewRequest(http.MethodGet, "/p/st-dir/", nil)
-	reqIdx.Header.Set("Cookie", ck)
-	h.ServeHTTP(rrIdx, reqIdx)
+	h.ServeHTTP(rrIdx, httptest.NewRequest(http.MethodGet, "/s/"+raw+"/", nil))
 	if rrIdx.Code != http.StatusOK || !strings.Contains(rrIdx.Body.String(), "Static Report") {
 		t.Fatalf("static index = %d body=%q", rrIdx.Code, rrIdx.Body.String())
 	}
@@ -106,8 +95,7 @@ func TestStaticServiceDirectoryAndSingleFileAndSecurity(t *testing.T) {
 
 	// Nested asset supports HTTP Range 206 (essential for MP4 video streaming!)
 	rrRange := httptest.NewRecorder()
-	reqRange := httptest.NewRequest(http.MethodGet, "/p/st-dir/cases/demo.txt", nil)
-	reqRange.Header.Set("Cookie", ck)
+	reqRange := httptest.NewRequest(http.MethodGet, "/s/"+raw+"/cases/demo.txt", nil)
 	reqRange.Header.Set("Range", "bytes=0-3")
 	h.ServeHTTP(rrRange, reqRange)
 	if rrRange.Code != http.StatusPartialContent || rrRange.Body.String() != "0123" {
@@ -116,9 +104,7 @@ func TestStaticServiceDirectoryAndSingleFileAndSecurity(t *testing.T) {
 
 	// Symlink escape MUST be blocked with 403
 	rrEsc := httptest.NewRecorder()
-	reqEsc := httptest.NewRequest(http.MethodGet, "/p/st-dir/escape.txt", nil)
-	reqEsc.Header.Set("Cookie", ck)
-	h.ServeHTTP(rrEsc, reqEsc)
+	h.ServeHTTP(rrEsc, httptest.NewRequest(http.MethodGet, "/s/"+raw+"/escape.txt", nil))
 	if rrEsc.Code != http.StatusForbidden {
 		t.Fatalf("symlink escape = %d, want 403", rrEsc.Code)
 	}

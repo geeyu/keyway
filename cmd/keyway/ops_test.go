@@ -415,9 +415,9 @@ func TestRunDoctorCmdJSON(t *testing.T) {
 		}
 		_ = st.Close()
 
-		// Start a mock /healthz listener on localhost.
+		// Start a mock /_/healthz listener on localhost.
 		mux := http.NewServeMux()
-		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("/_/healthz", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ok":true,"version":"v1.2.3"}`))
 		})
@@ -559,14 +559,14 @@ func TestSQLitePreMigrationBackup(t *testing.T) {
 	}
 	_ = rawDB.Close()
 
-	// Opening via storage.Open must create keyway.db.pre-v5.bak BEFORE migrating.
+	// Opening via storage.Open must create keyway.db.pre-v6.bak BEFORE migrating.
 	st, err := storage.Open(dir)
 	if err != nil {
 		t.Fatalf("storage.Open: %v", err)
 	}
 	_ = st.Close()
 
-	bakPath := dbPath + ".pre-v5.bak"
+	bakPath := dbPath + ".pre-v6.bak"
 	fi, err := os.Stat(bakPath)
 	if err != nil {
 		t.Fatalf("expected pre-migration backup %s: %v", bakPath, err)

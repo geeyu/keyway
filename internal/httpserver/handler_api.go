@@ -173,12 +173,12 @@ func (s *Server) handleAPIServicesTest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAPIServicesSub(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, "/api/services/")
+	rest := strings.TrimPrefix(r.URL.Path, domain.SystemPrefix+"/api/services/")
 	if rest == "" {
-		s.handleFallbackAPIProxy(w, r)
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
-	// GET /api/services/<id>/icon — proxy-cached safe raster favicon for a service.
+	// GET /_/api/services/<id>/icon — proxy-cached safe raster favicon for a service.
 	if strings.HasSuffix(rest, "/icon") {
 		id := strings.TrimSuffix(rest, "/icon")
 		if id != "" && !strings.Contains(id, "/") {
@@ -219,8 +219,7 @@ func (s *Server) handleAPIServicesSub(w http.ResponseWriter, r *http.Request) {
 	}
 	id := rest
 	if strings.Contains(id, "/") {
-		// Might belong to a proxied backend's /api/services/... sub-path.
-		s.handleFallbackAPIProxy(w, r)
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
 	}
 	s.requireAPI(func(rw http.ResponseWriter, req *http.Request) {
@@ -424,7 +423,7 @@ func (s *Server) handleAPITokens(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAPITokenByID(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/tokens/")
+	id := strings.TrimPrefix(r.URL.Path, domain.SystemPrefix+"/api/tokens/")
 	if id == "" || strings.Contains(id, "/") {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/geeyu/keyway/internal/auth"
+	"github.com/geeyu/keyway/internal/domain"
 	"github.com/geeyu/keyway/internal/router"
 )
 
@@ -23,13 +24,15 @@ func (s *Server) serveStaticService(w http.ResponseWriter, r *http.Request, matc
 		return
 	}
 
-	if match.Prefix != "" {
+	if match.Prefix != "" && !strings.HasPrefix(match.Prefix, domain.SharePrefix+"/") {
 		for _, c := range auth.SetRouteCookies(match.Prefix, s.isSecure(r)) {
 			w.Header().Add("Set-Cookie", c)
 		}
 	}
 
-	setGatewaySecurityHeaders(w)
+	if !strings.HasPrefix(match.Prefix, domain.SharePrefix+"/") {
+		setGatewaySecurityHeaders(w)
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
 	svc := match.Service

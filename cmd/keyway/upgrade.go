@@ -60,7 +60,7 @@ func runUpgradeCmd(args []string) error {
 	dataDir := fs.String("data-dir", defaultDataDir(), "Data directory containing keyway.db for pre-upgrade backup")
 	noRestart := fs.Bool("no-restart", false, "Do not restart installed background daemon after replacing binary")
 	apiBase := fs.String("api-base", defaultGitHubAPIBase, "GitHub API base URL")
-	port := fs.Int("port", 0, "Gateway port for post-restart /healthz verification (0 = auto-detect)")
+	port := fs.Int("port", 0, "Gateway port for post-restart /_/healthz verification (0 = auto-detect)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -203,13 +203,13 @@ func runUpgradeCmd(args []string) error {
 		return err
 	}
 
-	// Restart installed daemon and verify /healthz, with automatic rollback on failure.
+	// Restart installed daemon and verify /_/healthz, with automatic rollback on failure.
 	if !*noRestart && isDaemonInstalled() {
 		checkPort := *port
 		if checkPort <= 0 {
 			checkPort = detectDaemonPort()
 		}
-		fmt.Printf("Restarting background daemon and verifying http://127.0.0.1:%d/healthz...\n", checkPort)
+		fmt.Printf("Restarting background daemon and verifying http://127.0.0.1:%d/_/healthz...\n", checkPort)
 		restartErr := restartInstalledDaemon()
 		var healthVer string
 		if restartErr == nil {
@@ -224,7 +224,7 @@ func runUpgradeCmd(args []string) error {
 			return fmt.Errorf("upgrade rolled back after post-restart verification failed: %w", restartErr)
 		}
 		_ = os.Remove(prevPath)
-		fmt.Printf("Upgraded Keyway to %s and verified /healthz (version=%s).\n", rel.TagName, healthVer)
+		fmt.Printf("Upgraded Keyway to %s and verified /_/healthz (version=%s).\n", rel.TagName, healthVer)
 		return nil
 	}
 

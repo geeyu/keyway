@@ -14,7 +14,7 @@ export function SessionsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api<{ sessions?: UserSession[] }>('/api/sessions');
+      const data = await api<{ sessions?: UserSession[] }>('/_/api/sessions');
       setItems(data.sessions || []);
     } catch (err: any) {
       toast.error(`加载设备会话失败：${err.message}`);
@@ -38,11 +38,11 @@ export function SessionsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
     });
     if (!ok) return;
     try {
-      const res = await api<{ self_revoked?: boolean }>(`/api/sessions/${encodeURIComponent(s.id)}`, {
+      const res = await api<{ self_revoked?: boolean }>(`/_/api/sessions/${encodeURIComponent(s.id)}`, {
         method: 'DELETE'
       });
       if (res.self_revoked) {
-        window.location.href = '/login';
+        window.location.href = '/_/auth/login';
         return;
       }
       toast.success('已下线该设备');
@@ -61,8 +61,8 @@ export function SessionsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
     });
     if (!ok) return;
     try {
-      await api('/api/account/revoke-sessions', { method: 'POST' });
-      window.location.href = '/login';
+      await api('/_/api/account/revoke-sessions', { method: 'POST' });
+      window.location.href = '/_/auth/login';
     } catch (err: any) {
       toast.error(err.message);
     }

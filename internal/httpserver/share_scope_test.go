@@ -5,12 +5,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/geeyu/keyway/internal/auth"
 	"github.com/geeyu/keyway/internal/domain"
 )
 
@@ -31,112 +32,238 @@ func splitHostPort(t *testing.T, rawURL string) (string, int) {
 	return h, p
 }
 
-func TestShareScopeDeniedHTMLAndLANBypass(t *testing.T) {
+func TestDecoupledShareProxyPasscodeLANCapabilityAndOnce(t *testing.T) {
 	srv, st, _ := newTestServer(t, true)
 	h := srv.Handler()
 
-	// Create two backend-less-ok dummy upstream servers (one lan, one public).
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("OK:" + r.URL.Path))
+		_, _ = w.Write([]byte(r.Method + ":" + r.URL.Path))
 	}))
 	defer upstream.Close()
 	host, port := splitHostPort(t, upstream.URL)
 
-	lanSvc, err := st.AddService(domain.Service{
-		Name:       "Reports",
-		Host:       host,
-		Port:       port,
-		Path:       "/reports",
-		AccessMode: domain.AccessLAN,
+	// 1. Standalone direct upstream URL share (permanent + custom slug + readonly) — ZERO Service created!
+	_, slugKey, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Direct Proxy",
+		Slug:       "direct-demo",
+		TargetType: domain.ShareTargetUpstream,
+		TargetURL:  upstream.URL + "/report/",
+		Network:    domain.ShareNetworkPublic,
+		Capability: domain.ShareCapReadOnly,
+		TTL:        0,
+	}, nil)
+	if err != nil || slugKey != "direct-demo" {
+		t.Fatalf("CreateShare upstream = %q err=%v", slugKey, err)
+	}
+	if svcs, _ := st.ListServices(); len(svcs) != 0 {
+		t.Fatalf("standalone share must NOT create any row in services, got %d", len(svcs))
+	}
+
+	// Missing trailing slash redirects to /s/direct-demo/ (stays under /s/, NEVER exposes /p/)
+	rrSlash := httptest.NewRecorder()
+	reqSlash := httptest.NewRequest(http.MethodGet, "/s/direct-demo", nil)
+	reqSlash.RemoteAddr = "203.0.113.10:1234"
+	h.ServeHTTP(rrSlash, reqSlash)
+	if rrSlash.Code != http.StatusFound || rrSlash.Header().Get("Location") != "/s/direct-demo/" {
+		t.Fatalf("slash redirect = %d loc=%q, want 302 /s/direct-demo/", rrSlash.Code, rrSlash.Header().Get("Location"))
+	}
+
+	// GET /s/direct-demo/ renders directly with anti-leak headers
+	rrGet := httptest.NewRecorder()
+	reqGet := httptest.NewRequest(http.MethodGet, "/s/direct-demo/", nil)
+	reqGet.RemoteAddr = "203.0.113.10:1234"
+	h.ServeHTTP(rrGet, reqGet)
+	if rrGet.Code != http.StatusOK || rrGet.Body.String() != "GET:/report/" {
+		t.Fatalf("direct share GET = %d body=%q", rrGet.Code, rrGet.Body.String())
+	}
+	if rrGet.Header().Get("Referrer-Policy") != "same-origin" {
+		t.Fatalf("expected Referrer-Policy: same-origin, got %q", rrGet.Header().Get("Referrer-Policy"))
+	}
+	if rrGet.Header().Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Fatalf("expected X-Robots-Tag: noindex, nofollow, got %q", rrGet.Header().Get("X-Robots-Tag"))
+	}
+
+	// Readonly share MUST reject POST with 405
+	rrPost := httptest.NewRecorder()
+	reqPost := httptest.NewRequest(http.MethodPost, "/s/direct-demo/submit", strings.NewReader("x=1"))
+	reqPost.RemoteAddr = "203.0.113.10:1234"
+	h.ServeHTTP(rrPost, reqPost)
+	if rrPost.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("readonly share POST = %d, want 405", rrPost.Code)
+	}
+
+	// 2. Passcode-protected share: 401 unlock form -> wrong passcode 401 -> right passcode sets Path=/s/secret-doc/ cookie -> 200
+	_, pcKey, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Confidential",
+		Slug:       "secret-doc",
+		TargetType: domain.ShareTargetUpstream,
+		TargetURL:  upstream.URL + "/conf/",
+		Network:    domain.ShareNetworkPublic,
+		Capability: domain.ShareCapInteractive,
+		Passcode:   "8421",
+		TTL:        time.Hour,
+	}, nil)
+	if err != nil || pcKey != "secret-doc" {
+		t.Fatalf("CreateShare passcode = %v", err)
+	}
+
+	rrLock := httptest.NewRecorder()
+	reqLock := httptest.NewRequest(http.MethodGet, "/s/secret-doc/", nil)
+	reqLock.RemoteAddr = "203.0.113.10:1234"
+	h.ServeHTTP(rrLock, reqLock)
+	if rrLock.Code != http.StatusUnauthorized || !strings.Contains(rrLock.Body.String(), "/_/auth/share-unlock") {
+		t.Fatalf("passcode locked GET = %d, expected 401 unlock form", rrLock.Code)
+	}
+
+	// Wrong passcode fails with 401
+	badForm := url.Values{"key": {"secret-doc"}, "passcode": {"0000"}, "next": {"/s/secret-doc/"}}
+	reqBad := httptest.NewRequest(http.MethodPost, "/_/auth/share-unlock", strings.NewReader(badForm.Encode()))
+	reqBad.Host = "example.com"
+	reqBad.Header.Set("Origin", "http://example.com")
+	reqBad.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rrBad := httptest.NewRecorder()
+	h.ServeHTTP(rrBad, reqBad)
+	if rrBad.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong passcode = %d, want 401", rrBad.Code)
+	}
+
+	// Correct passcode unlocks with Path=/s/secret-doc/ cookie
+	okForm := url.Values{"key": {"secret-doc"}, "passcode": {"8421"}, "next": {"/s/secret-doc/"}}
+	reqOK := httptest.NewRequest(http.MethodPost, "/_/auth/share-unlock", strings.NewReader(okForm.Encode()))
+	reqOK.Host = "example.com"
+	reqOK.Header.Set("Origin", "http://example.com")
+	reqOK.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rrOK := httptest.NewRecorder()
+	h.ServeHTTP(rrOK, reqOK)
+	if rrOK.Code != http.StatusFound || rrOK.Header().Get("Location") != "/s/secret-doc/" {
+		t.Fatalf("unlock POST = %d loc=%q", rrOK.Code, rrOK.Header().Get("Location"))
+	}
+	setCookie := rrOK.Header().Get("Set-Cookie")
+	if !strings.Contains(setCookie, "Path=/s/secret-doc/") {
+		t.Fatalf("unlock cookie must be path-scoped to /s/secret-doc/, got %q", setCookie)
+	}
+
+	// Unlocked interactive share allows both GET and POST
+	unlockCookie := cookieHeaderFrom(rrOK.Result())
+	reqUnlocked := httptest.NewRequest(http.MethodPost, "/s/secret-doc/save", strings.NewReader("ok"))
+	reqUnlocked.RemoteAddr = "203.0.113.10:1234"
+	reqUnlocked.Header.Set("Cookie", unlockCookie)
+	rrUnlocked := httptest.NewRecorder()
+	h.ServeHTTP(rrUnlocked, reqUnlocked)
+	if rrUnlocked.Code != http.StatusOK || rrUnlocked.Body.String() != "POST:/conf/save" {
+		t.Fatalf("unlocked interactive POST = %d body=%q", rrUnlocked.Code, rrUnlocked.Body.String())
+	}
+
+	// 3. LAN-only share: public edge returns 403, direct LAN returns 200
+	_, lanKey, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Internal Only",
+		Slug:       "lan-only-share",
+		TargetType: domain.ShareTargetUpstream,
+		TargetURL:  upstream.URL + "/internal/",
+		Network:    domain.ShareNetworkLAN,
+		Capability: domain.ShareCapReadOnly,
+		TTL:        time.Hour,
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pubSvc, err := st.AddService(domain.Service{
-		Name:       "Public Demo",
+	reqPubLAN := httptest.NewRequest(http.MethodGet, "/s/"+lanKey+"/", nil)
+	reqPubLAN.RemoteAddr = "203.0.113.10:1234"
+	rrPubLAN := httptest.NewRecorder()
+	h.ServeHTTP(rrPubLAN, reqPubLAN)
+	if rrPubLAN.Code != http.StatusForbidden {
+		t.Fatalf("public access to LAN share = %d, want 403", rrPubLAN.Code)
+	}
+	reqDirectLAN := httptest.NewRequest(http.MethodGet, "/s/"+lanKey+"/", nil)
+	reqDirectLAN.RemoteAddr = "192.168.1.50:54321"
+	rrDirectLAN := httptest.NewRecorder()
+	h.ServeHTTP(rrDirectLAN, reqDirectLAN)
+	if rrDirectLAN.Code != http.StatusOK || rrDirectLAN.Body.String() != "GET:/internal/" {
+		t.Fatalf("direct LAN access to LAN share = %d body=%q", rrDirectLAN.Code, rrDirectLAN.Body.String())
+	}
+
+	// 4. Burn-after-reading (--once, max_uses=1): 1st visitor + sub-asset succeed via Path-scoped kw_sv; 2nd visitor gets 410 Gone
+	_, onceKey, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Burn Once",
+		TargetType: domain.ShareTargetUpstream,
+		TargetURL:  upstream.URL + "/once/",
+		Network:    domain.ShareNetworkPublic,
+		Capability: domain.ShareCapReadOnly,
+		MaxUses:    1,
+		TTL:        time.Hour,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rrFirst := httptest.NewRecorder()
+	reqFirst := httptest.NewRequest(http.MethodGet, "/s/"+onceKey+"/", nil)
+	reqFirst.RemoteAddr = "203.0.113.10:1234"
+	h.ServeHTTP(rrFirst, reqFirst)
+	if rrFirst.Code != http.StatusOK {
+		t.Fatalf("first once visit = %d, want 200", rrFirst.Code)
+	}
+	visitCookie := cookieHeaderFrom(rrFirst.Result())
+	// Sub-asset from same browser with kw_sv succeeds without consuming a 2nd use
+	rrSub := httptest.NewRecorder()
+	reqSub := httptest.NewRequest(http.MethodGet, "/s/"+onceKey+"/app.js", nil)
+	reqSub.RemoteAddr = "203.0.113.10:1234"
+	reqSub.Header.Set("Cookie", visitCookie)
+	h.ServeHTTP(rrSub, reqSub)
+	if rrSub.Code != http.StatusOK || rrSub.Body.String() != "GET:/once/app.js" {
+		t.Fatalf("sub-asset with kw_sv = %d body=%q", rrSub.Code, rrSub.Body.String())
+	}
+	// Independent second visitor (no cookie) gets 410 Gone
+	rrSecond := httptest.NewRecorder()
+	reqSecond := httptest.NewRequest(http.MethodGet, "/s/"+onceKey+"/", nil)
+	reqSecond.RemoteAddr = "198.51.100.7:1234"
+	h.ServeHTTP(rrSecond, reqSecond)
+	if rrSecond.Code != http.StatusGone {
+		t.Fatalf("second independent visit past max_uses=1 = %d, want 410", rrSecond.Code)
+	}
+
+	// 5. Standalone static directory share (no Service row!) + root_paths lan_only hard block
+	staticDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(staticDir, "index.html"), []byte("<h1>Decoupled Static</h1>"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	_, stKey, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Static Standalone",
+		Slug:       "static-alone",
+		TargetType: domain.ShareTargetStatic,
+		TargetURL:  staticDir,
+		Network:    domain.ShareNetworkPublic,
+		TTL:        0,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rrStatic := httptest.NewRecorder()
+	reqStatic := httptest.NewRequest(http.MethodGet, "/s/"+stKey+"/", nil)
+	reqStatic.RemoteAddr = "203.0.113.10:1234"
+	h.ServeHTTP(rrStatic, reqStatic)
+	if rrStatic.Code != http.StatusOK || !strings.Contains(rrStatic.Body.String(), "Decoupled Static") {
+		t.Fatalf("standalone static share = %d body=%q", rrStatic.Code, rrStatic.Body.String())
+	}
+
+	// 6. root_paths MUST respect lan_only isolation on public edge!
+	_, err = st.AddService(domain.Service{
+		Name:       "LAN Hook",
 		Host:       host,
 		Port:       port,
-		Path:       "/pub",
-		AccessMode: domain.AccessPublic,
+		Path:       "/lan-hook",
+		RootPaths:  []string{"/internal-hook"},
+		AccessMode: domain.AccessLANOnly,
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = srv.Reload()
-
-	// Mint a single-page share on lanSvc scoped ONLY to /report-a/
-	_, rawLan, err := st.CreateShareLinkWithPath(lanSvc.ID, "Report A", "/report-a/", false, 0, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rrRedeem := httptest.NewRecorder()
-	h.ServeHTTP(rrRedeem, httptest.NewRequest(http.MethodGet, "/s/"+rawLan, nil))
-	if rrRedeem.Code != http.StatusFound || rrRedeem.Header().Get("Location") != "/p/reports/report-a/" {
-		t.Fatalf("redeem = %d loc=%q", rrRedeem.Code, rrRedeem.Header().Get("Location"))
-	}
-	staleCookie := cookieHeaderFrom(rrRedeem.Result())
-	if !strings.Contains(staleCookie, auth.ShareCookieName+"=") {
-		t.Fatalf("missing kw_share cookie: %q", staleCookie)
-	}
-
-	// 1. Public browser (X-Forwarded-For external + Accept: text/html) visiting unauthorized sibling /report-b/
-	//    MUST still get 403, rendered as clean HTML with owner login link (NOT text/plain download!).
-	reqHTML := httptest.NewRequest(http.MethodGet, "/p/reports/report-b/", nil)
-	reqHTML.RemoteAddr = "203.0.113.10:12345"
-	reqHTML.Header.Set("Cookie", staleCookie)
-	reqHTML.Header.Set("Accept", "text/html,application/xhtml+xml")
-	rrHTML := httptest.NewRecorder()
-	h.ServeHTTP(rrHTML, reqHTML)
-	if rrHTML.Code != http.StatusForbidden {
-		t.Fatalf("public HTML out-of-scope = %d, want 403", rrHTML.Code)
-	}
-	if ct := rrHTML.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
-		t.Fatalf("expected text/html 403 page for browser, got Content-Type=%q", ct)
-	}
-	if !strings.Contains(rrHTML.Body.String(), "/login?next=") {
-		t.Fatalf("expected owner login recovery link in HTML 403 page")
-	}
-
-	// 2. Public non-HTML client (curl/API) visiting /report-b/ still gets 403 plain text.
-	reqPlain := httptest.NewRequest(http.MethodGet, "/p/reports/report-b/", nil)
-	reqPlain.RemoteAddr = "203.0.113.10:12345"
-	reqPlain.Header.Set("Cookie", staleCookie)
-	rrPlain := httptest.NewRecorder()
-	h.ServeHTTP(rrPlain, reqPlain)
-	if rrPlain.Code != http.StatusForbidden {
-		t.Fatalf("public plain out-of-scope = %d, want 403", rrPlain.Code)
-	}
-	if ct := rrPlain.Header().Get("Content-Type"); !strings.Contains(ct, "text/plain") {
-		t.Fatalf("expected text/plain for non-HTML client, got %q", ct)
-	}
-
-	// 3. Direct LAN request (127.0.0.1 / 192.168.x) carrying the stale kw_share cookie
-	//    MUST succeed on AccessLAN service instead of being blocked by leftover single-page cookie!
-	reqLAN := httptest.NewRequest(http.MethodGet, "/p/reports/report-b/", nil)
-	reqLAN.RemoteAddr = "192.168.1.20:54321"
-	reqLAN.Header.Set("Cookie", staleCookie)
-	rrLAN := httptest.NewRecorder()
-	h.ServeHTTP(rrLAN, reqLAN)
-	if rrLAN.Code != http.StatusOK || rrLAN.Body.String() != "OK:/report-b/" {
-		t.Fatalf("direct LAN with stale share cookie = %d body=%q, want 200 OK:/report-b/", rrLAN.Code, rrLAN.Body.String())
-	}
-
-	// 4. Stale single-page share cookie on a PUBLIC service MUST NOT block sibling paths on that public service.
-	_, rawPub, err := st.CreateShareLinkWithPath(pubSvc.ID, "Pub A", "/a/", false, 0, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rrPubRedeem := httptest.NewRecorder()
-	h.ServeHTTP(rrPubRedeem, httptest.NewRequest(http.MethodGet, "/s/"+rawPub, nil))
-	pubCookie := cookieHeaderFrom(rrPubRedeem.Result())
-
-	reqPub := httptest.NewRequest(http.MethodGet, "/p/pub/b/", nil)
-	reqPub.RemoteAddr = "203.0.113.10:12345"
-	reqPub.Header.Set("Cookie", pubCookie)
-	rrPub := httptest.NewRecorder()
-	h.ServeHTTP(rrPub, reqPub)
-	if rrPub.Code != http.StatusOK || rrPub.Body.String() != "OK:/b/" {
-		t.Fatalf("public service with stale share cookie = %d body=%q, want 200 OK:/b/", rrPub.Code, rrPub.Body.String())
+	reqHookPub := httptest.NewRequest(http.MethodGet, "/internal-hook", nil)
+	reqHookPub.RemoteAddr = "203.0.113.10:1234"
+	rrHookPub := httptest.NewRecorder()
+	h.ServeHTTP(rrHookPub, reqHookPub)
+	if rrHookPub.Code != http.StatusForbidden {
+		t.Fatalf("public request to lan_only root_path = %d, want 403", rrHookPub.Code)
 	}
 }

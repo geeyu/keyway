@@ -102,7 +102,7 @@ export function ServiceActionSheet() {
     }
     close();
     try {
-      await api('/api/services/layout', { method: 'PUT', body: { items } });
+      await api('/_/api/services/layout', { method: 'PUT', body: { items } });
       await reloadServices();
       toast.success('已更新排序');
     } catch (err: any) {
@@ -122,7 +122,7 @@ export function ServiceActionSheet() {
     });
     if (!ok) return;
     try {
-      await api(`/api/services/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
+      await api(`/_/api/services/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
       toast.success(`已删除 ${target.name}`);
       await reloadServices();
     } catch (err: any) {

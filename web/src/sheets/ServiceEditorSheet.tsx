@@ -123,7 +123,7 @@ export function ServiceEditorSheet() {
     // Auto-discover running local ports silently when creating a new service
     if (!editorState.service) {
       setPortsLoading(true);
-      api<{ ports?: ListeningPort[] }>('/api/system/ports')
+      api<{ ports?: ListeningPort[] }>('/_/api/system/ports')
         .then((res) => setPorts(res.ports || []))
         .catch(() => setPorts([]))
         .finally(() => setPortsLoading(false));
@@ -150,7 +150,7 @@ export function ServiceEditorSheet() {
         http_status: number;
         http_ms: number;
         error?: string;
-      }>('/api/services/test', {
+      }>('/_/api/services/test', {
         method: 'POST',
         body: {
           scheme,
@@ -286,14 +286,14 @@ export function ServiceEditorSheet() {
     setSaving(true);
     try {
       if (editing && editorState.service) {
-        await api(`/api/services/${encodeURIComponent(editorState.service.id)}`, {
+        await api(`/_/api/services/${encodeURIComponent(editorState.service.id)}`, {
           method: 'PUT',
           body: payload
         });
         clearFaviconFail(editorState.service.id);
         toast.success(`已保存 ${finalName}`);
       } else {
-        await api('/api/services', { method: 'POST', body: payload });
+        await api('/_/api/services', { method: 'POST', body: payload });
         toast.success(`已上线 ${finalName}`);
       }
       closeEditor();
@@ -316,7 +316,7 @@ export function ServiceEditorSheet() {
     });
     if (!ok) return;
     try {
-      await api(`/api/services/${encodeURIComponent(svc.id)}`, { method: 'DELETE' });
+      await api(`/_/api/services/${encodeURIComponent(svc.id)}`, { method: 'DELETE' });
       toast.success(`已删除 ${svc.name}`);
       closeEditor();
       await reloadServices();

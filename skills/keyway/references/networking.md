@@ -166,12 +166,12 @@ Run these checks after enabling any option above:
 
 ```bash
 # 1. Local gateway health
-curl -fsS http://127.0.0.1:1314/healthz && echo ""
+curl -fsS http://127.0.0.1:1314/_/healthz && echo ""
 
 # 2. External HTTPS health & redirect check
-curl -fsS https://gateway.example.com/healthz && echo ""
+curl -fsS https://gateway.example.com/_/healthz && echo ""
 
-# 3. Protected service returns 302 -> /login?next=/p/<slug>/ from public origin
+# 3. Protected service returns 302 -> /_/auth/login?next=/p/<slug>/ from public origin
 curl -sI https://gateway.example.com/p/<slug>/ | grep -iE '^(HTTP/|location:)'
 
 # 4. Run doctor to confirm origin & proxy configuration

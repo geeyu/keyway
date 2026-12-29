@@ -40,8 +40,8 @@ const daemonUsage = `Manage the Keyway background gateway service (systemd --use
 
 Usage:
   keyway daemon install [flags]   Install and start the background service
-  keyway daemon status            Show service manager status and /healthz
-  keyway daemon restart           Restart the background service and verify /healthz
+  keyway daemon status            Show service manager status and /_/healthz
+  keyway daemon restart           Restart the background service and verify /_/healthz
   keyway daemon logs [flags]      Show recent service logs (-f to follow, -n lines)
   keyway daemon uninstall         Stop and remove the service definition (keeps data)
 
@@ -370,16 +370,16 @@ func runDaemonInstall(args []string) error {
 func printDaemonHealthCheck(port int) {
 	ver, err := waitForHealthz(port, 5*time.Second)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: /healthz on 127.0.0.1:%d not yet reachable: %v\n", port, err)
+		fmt.Fprintf(os.Stderr, "Warning: /_/healthz on 127.0.0.1:%d not yet reachable: %v\n", port, err)
 		fmt.Fprintln(os.Stderr, "Run `keyway daemon logs` to inspect startup output.")
 		return
 	}
-	fmt.Printf("Gateway healthy: http://127.0.0.1:%d/healthz (version=%s)\n", port, ver)
+	fmt.Printf("Gateway healthy: http://127.0.0.1:%d/_/healthz (version=%s)\n", port, ver)
 }
 
 func runDaemonStatus(args []string) error {
 	fs := flag.NewFlagSet("daemon status", flag.ContinueOnError)
-	port := fs.Int("port", 0, "Gateway port for /healthz check (0 = auto-detect)")
+	port := fs.Int("port", 0, "Gateway port for /_/healthz check (0 = auto-detect)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -422,16 +422,16 @@ func runDaemonStatus(args []string) error {
 	}
 
 	if ok, ver, err := checkHealthz(checkPort, 2*time.Second); err == nil && ok {
-		fmt.Printf("\nhealthz: ok (http://127.0.0.1:%d/healthz, version=%s)\n", checkPort, ver)
+		fmt.Printf("\nhealthz: ok (http://127.0.0.1:%d/_/healthz, version=%s)\n", checkPort, ver)
 	} else {
-		fmt.Printf("\nhealthz: unreachable (http://127.0.0.1:%d/healthz: %v)\n", checkPort, err)
+		fmt.Printf("\nhealthz: unreachable (http://127.0.0.1:%d/_/healthz: %v)\n", checkPort, err)
 	}
 	return nil
 }
 
 func runDaemonRestart(args []string) error {
 	fs := flag.NewFlagSet("daemon restart", flag.ContinueOnError)
-	port := fs.Int("port", 0, "Gateway port for /healthz verification (0 = auto-detect)")
+	port := fs.Int("port", 0, "Gateway port for /_/healthz verification (0 = auto-detect)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -612,7 +612,7 @@ func detectDaemonDataDir() string {
 func checkHealthz(port int, timeout time.Duration) (bool, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	url := fmt.Sprintf("http://127.0.0.1:%d/healthz", port)
+	url := fmt.Sprintf("http://127.0.0.1:%d/_/healthz", port)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return false, "", err
@@ -654,7 +654,7 @@ func waitForHealthz(port int, timeout time.Duration) (string, error) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	if lastErr == nil {
-		lastErr = fmt.Errorf("timed out waiting for /healthz")
+		lastErr = fmt.Errorf("timed out waiting for /_/healthz")
 	}
 	return "", lastErr
 }

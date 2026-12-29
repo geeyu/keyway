@@ -5,7 +5,7 @@ import { copyText } from '../lib/api';
 const BLOCKS = [
   {
     label: '向手机发送原生系统推送通知（替代 Bark）',
-    cmd: 'keyway remote notify --title "构建完成" --body "点击直达服务" --url "/"\ncurl -X POST https://gateway.example.com/api/push/notify \\\n  -H "Authorization: Bearer <ACCESS_TOKEN>" \\\n  -d \'{"title":"任务完成","body":"全部测试通过","url":"/"}\''
+    cmd: 'keyway remote notify --title "构建完成" --body "点击直达服务" --url "/"\ncurl -X POST https://gateway.example.com/_/api/push/notify \\\n  -H "Authorization: Bearer <ACCESS_TOKEN>" \\\n  -d \'{"title":"任务完成","body":"全部测试通过","url":"/"}\''
   },
   {
     label: 'Mac 本机服务一键共享到公网（私有 ngrok）',

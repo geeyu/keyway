@@ -25,7 +25,7 @@ export function PasswordSheet({ open, onOpenChange }: { open: boolean; onOpenCha
     if (nextPw !== cfm) return setErr('两次输入的新密码不一致');
     setSaving(true);
     try {
-      await api('/api/account/password', {
+      await api('/_/api/account/password', {
         method: 'PUT',
         body: { current_password: cur, new_password: nextPw }
       });

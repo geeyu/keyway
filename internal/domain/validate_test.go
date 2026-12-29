@@ -41,11 +41,12 @@ func TestValidateRootPathsRejectsTraversalAndReserved(t *testing.T) {
 		{"/a/../b"},
 		{"/.."},
 		{"/."},
-		{"/login"},
-		{"/api/foo"},
+		{"/_"},
+		{"/_/api/foo"},
 		{"/p/app"},
+		{"/s/token"},
 		{"/_/assets"},
-		{"/setup"},
+		{"/.well-known/acme"},
 		{"/ws", "/ws"},
 	}
 	for _, in := range bad {

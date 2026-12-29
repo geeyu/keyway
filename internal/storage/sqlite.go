@@ -22,7 +22,7 @@ const (
 	// DBFileName is the SQLite file inside the data directory.
 	DBFileName = "keyway.db"
 
-	schemaVersion = 5
+	schemaVersion = 6
 	maxAuditRows  = 50000
 )
 
@@ -346,6 +346,61 @@ func (s *Store) migrate() error {
 		}
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit migration v5: %w", err)
+		}
+		current = 5
+	}
+	if current < 6 {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return fmt.Errorf("begin migration v6: %w", err)
+		}
+		if _, err := tx.Exec(`
+CREATE TABLE share_links_v6 (
+	id            TEXT PRIMARY KEY,
+	name          TEXT NOT NULL DEFAULT '',
+	slug          TEXT NOT NULL DEFAULT '',
+	target_type   TEXT NOT NULL DEFAULT 'service',
+	service_id    TEXT NOT NULL DEFAULT '',
+	target_path   TEXT NOT NULL DEFAULT '',
+	target_url    TEXT NOT NULL DEFAULT '',
+	network       TEXT NOT NULL DEFAULT 'public',
+	gate          TEXT NOT NULL DEFAULT 'secret',
+	capability    TEXT NOT NULL DEFAULT 'readonly',
+	token_hash    TEXT NOT NULL UNIQUE,
+	passcode_hash TEXT NOT NULL DEFAULT '',
+	max_uses      INTEGER NOT NULL DEFAULT 0,
+	used_count    INTEGER NOT NULL DEFAULT 0,
+	expires_at    TEXT NOT NULL DEFAULT '',
+	created_at    TEXT NOT NULL
+);
+
+INSERT INTO share_links_v6 (
+	id, name, slug, target_type, service_id, target_path, target_url,
+	network, gate, capability, token_hash, passcode_hash, max_uses, used_count, expires_at, created_at
+)
+SELECT
+	id, name, '', 'service', service_id, target_path, '',
+	'public', 'secret',
+	CASE WHEN allow_ws != 0 THEN 'realtime' ELSE 'readonly' END,
+	token_hash, '', max_uses, used_count, expires_at, created_at
+FROM share_links;
+
+DROP TABLE share_links;
+ALTER TABLE share_links_v6 RENAME TO share_links;
+
+CREATE INDEX IF NOT EXISTS idx_shares_service ON share_links(service_id);
+CREATE INDEX IF NOT EXISTS idx_shares_expires ON share_links(expires_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_slug ON share_links(slug) WHERE slug != '';
+`); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply migration v6: %w", err)
+		}
+		if _, err := tx.Exec(`PRAGMA user_version = 6`); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("set user_version=6: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration v6: %w", err)
 		}
 	}
 	return nil

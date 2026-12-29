@@ -8,25 +8,33 @@ import {
   FileText,
   Globe,
   History,
+  Lock,
   Share,
-  Trash2
+  Shield,
+  Trash2,
+  Wifi
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
 import { GlassSheet } from '../components/GlassSheet';
 import { ServiceAvatar } from '../components/ServiceAvatar';
-import { Switch } from '../components/Switch';
-import { api, copyText, fmtTime } from '../lib/api';
+import { api, copyText, fmtTime, serviceAccessMode } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
 import { useKeyway } from '../lib/store';
-import type { Service, ShareLink } from '../lib/types';
+import type { Service, ShareCapability, ShareLink, ShareNetwork } from '../lib/types';
 
 const TTL_PRESETS = [
-  { label: '15 分', val: 15 },
-  { label: '1 小时', val: 60 },
-  { label: '6 小时', val: 360 },
-  { label: '24 小时', val: 1440 },
-  { label: '7 天', val: 10080 }
+  { label: '1 小时', minutes: 60, permanent: false },
+  { label: '24 小时', minutes: 1440, permanent: false },
+  { label: '7 天', minutes: 10080, permanent: false },
+  { label: '30 天', minutes: 43200, permanent: false },
+  { label: '永久', minutes: 0, permanent: true }
+];
+
+const CAP_OPTIONS: Array<{ value: ShareCapability; label: string; desc: string }> = [
+  { value: 'readonly', label: '只读浏览', desc: '仅 GET/HEAD，拦截写操作与 WS（默认最安全）' },
+  { value: 'interactive', label: '可交互写', desc: '放行 POST/PUT/DELETE 表单与 API' },
+  { value: 'realtime', label: '全功能 + WS', desc: '放行全部 HTTP 方法与 WebSocket' }
 ];
 
 function formatSharePath(p?: string): string {
@@ -49,22 +57,31 @@ export function ShareSheet() {
   const { shareSvc, shareContext, setShareSvc, openSharesManager } = useKeyway();
   const [scopeMode, setScopeMode] = useState<'page' | 'service'>('service');
   const [customPath, setCustomPath] = useState('');
-  const [ttl, setTtl] = useState(60);
+  const [network, setNetwork] = useState<ShareNetwork>('public');
+  const [ttlMinutes, setTtlMinutes] = useState(10080);
+  const [permanent, setPermanent] = useState(false);
+  const [capability, setCapability] = useState<ShareCapability>('readonly');
   const [moreOpen, setMoreOpen] = useState(false);
   const [name, setName] = useState('');
+  const [slug, setSlug] = useState('');
+  const [passcode, setPasscode] = useState('');
   const [maxUses, setMaxUses] = useState('');
-  const [appShell, setAppShell] = useState(false);
-  const [allowWS, setAllowWS] = useState(true);
   const [creating, setCreating] = useState(false);
-  const [createdURL, setCreatedURL] = useState('');
-  const [createdScope, setCreatedScope] = useState('');
+  const [createdResult, setCreatedResult] = useState<{
+    share_url: string;
+    public_url?: string;
+    lan_url?: string;
+    passcode?: string;
+    network: ShareNetwork;
+    scope: string;
+  } | null>(null);
   const [shares, setShares] = useState<ShareLink[]>([]);
   const [sharesLoading, setSharesLoading] = useState(false);
 
   const loadShares = async (svcId: string) => {
     setSharesLoading(true);
     try {
-      const data = await api<{ shares?: ShareLink[] }>(`/api/shares?service_id=${encodeURIComponent(svcId)}`);
+      const data = await api<{ shares?: ShareLink[] }>(`/_/api/shares?service_id=${encodeURIComponent(svcId)}`);
       setShares(data.shares || []);
     } catch {
       setShares([]);
@@ -76,22 +93,26 @@ export function ShareSheet() {
   useEffect(() => {
     if (!shareSvc) return;
     const hasPage = Boolean(shareContext?.targetPath);
+    const isLanOnly = serviceAccessMode(shareSvc) === 'lan_only';
     setScopeMode(hasPage ? 'page' : 'service');
     setCustomPath(hasPage ? shareContext!.targetPath : '');
-    setTtl(60);
+    setNetwork(isLanOnly ? 'lan' : 'public');
+    setTtlMinutes(10080);
+    setPermanent(false);
+    setCapability('readonly');
     setMoreOpen(false);
     setName('');
+    setSlug('');
+    setPasscode('');
     setMaxUses('');
-    setAppShell(false);
-    setAllowWS(shareSvc.websocket !== false);
-    setCreatedURL('');
-    setCreatedScope('');
+    setCreatedResult(null);
     void loadShares(shareSvc.id);
   }, [shareSvc, shareContext]);
 
   const lastRef = useRef<Service | null>(null);
   if (shareSvc) lastRef.current = shareSvc;
   const svc = shareSvc || lastRef.current;
+  const isLanOnlySvc = svc ? serviceAccessMode(svc) === 'lan_only' : false;
 
   const hasDetectedPage = Boolean(shareContext?.targetPath);
   const effectiveTargetPath = hasDetectedPage
@@ -101,8 +122,6 @@ export function ShareSheet() {
     : customPath.trim();
   const isPageScoped = Boolean(effectiveTargetPath);
 
-  // Only show shares matching THIS exact target (whole app or exact subpage).
-  // All other share history lives in the dedicated unified SharesManagerSheet.
   const { matchingShares, otherSharesCount } = useMemo(() => {
     const want = normalizeSharePath(effectiveTargetPath);
     const matched: ShareLink[] = [];
@@ -119,14 +138,14 @@ export function ShareSheet() {
 
   const advancedSummary = useMemo(() => {
     const parts: string[] = [];
+    if (slug.trim()) parts.push(`/s/${slug.trim()}/`);
+    if (passcode.trim()) parts.push('已设口令');
     const maxN = Math.max(0, Number(maxUses) || 0);
-    if (name.trim()) parts.push('已设备注');
-    parts.push(maxN > 0 ? `限 ${maxN} 次` : '不限次数');
-    if (!hasDetectedPage && customPath.trim()) parts.push('已限定子路径');
-    if (!isPageScoped && appShell) parts.push('含 App 外壳');
-    if (!allowWS) parts.push('仅 HTTP');
+    if (maxN > 0) parts.push(`限 ${maxN} 次`);
+    const capLabel = CAP_OPTIONS.find((c) => c.value === capability)?.label || '只读浏览';
+    parts.push(capLabel);
     return parts.join(' · ');
-  }, [name, maxUses, hasDetectedPage, customPath, isPageScoped, appShell, allowWS]);
+  }, [slug, passcode, maxUses, capability]);
 
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
@@ -136,22 +155,39 @@ export function ShareSheet() {
     try {
       const effectiveName =
         name.trim() || (isPageScoped && shareContext?.pageTitle ? shareContext.pageTitle : '');
-      const data = await api<{ share_url: string }>('/api/shares', {
+      const data = await api<{
+        share_url: string;
+        public_url?: string;
+        lan_url?: string;
+        passcode?: string;
+      }>('/_/api/shares', {
         method: 'POST',
         body: {
+          target_type: 'service',
           service_id: svc.id,
           name: effectiveName,
+          slug: slug.trim(),
           target_path: effectiveTargetPath,
-          ttl_minutes: ttl,
+          network: isLanOnlySvc ? 'lan' : network,
+          capability,
+          passcode: passcode.trim(),
           max_uses: Math.max(0, Number(maxUses) || 0),
-          allow_ws: allowWS
+          ttl_minutes: permanent ? 0 : ttlMinutes,
+          permanent
         }
       });
-      const finalURL = data.share_url + (appShell && !isPageScoped ? '?app=1' : '');
-      setCreatedURL(finalURL);
-      setCreatedScope(effectiveTargetPath);
+      const shownPasscode = data.passcode || (passcode.trim() && passcode.trim().toLowerCase() !== 'auto' ? passcode.trim() : undefined);
+      setCreatedResult({
+        share_url: data.share_url,
+        public_url: data.public_url,
+        lan_url: data.lan_url,
+        passcode: shownPasscode,
+        network: isLanOnlySvc ? 'lan' : network,
+        scope: effectiveTargetPath
+      });
       setName('');
-      await copyText(finalURL, isPageScoped ? '已生成并复制当前页分享链接' : '已生成并复制临时分享链接');
+      const copyPayload = shownPasscode ? `${data.share_url}\n访问口令：${shownPasscode}` : data.share_url;
+      await copyText(copyPayload, shownPasscode ? '已生成并复制链接与口令' : '已生成并复制分享链接');
       void loadShares(svc.id);
     } catch (err: any) {
       toast.error(err.message || '生成失败');
@@ -161,11 +197,15 @@ export function ShareSheet() {
   };
 
   const handleNativeShare = async () => {
-    if (!createdURL || !svc || !canNativeShare) return;
+    if (!createdResult?.share_url || !svc || !canNativeShare) return;
     try {
       const title =
-        createdScope && shareContext?.pageTitle ? shareContext.pageTitle : svc.name;
-      await navigator.share({ title, url: createdURL });
+        createdResult.scope && shareContext?.pageTitle ? shareContext.pageTitle : svc.name;
+      await navigator.share({
+        title,
+        text: createdResult.passcode ? `访问口令：${createdResult.passcode}` : undefined,
+        url: createdResult.share_url
+      });
     } catch {
       // User dismissed OS share sheet
     }
@@ -173,7 +213,7 @@ export function ShareSheet() {
 
   const handleRevoke = async (id: string) => {
     try {
-      await api(`/api/shares/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await api(`/_/api/shares/${encodeURIComponent(id)}`, { method: 'DELETE' });
       toast.success('已吊销该分享链接');
       if (svc) void loadShares(svc.id);
     } catch (err: any) {
@@ -200,13 +240,9 @@ export function ShareSheet() {
           ? '分享当前页面'
           : svc
             ? `分享「${svc.name}」`
-            : '临时分享'
+            : '对外分享'
       }
-      subtitle={
-        isPageScoped
-          ? '访客打开直达此页，无权访问列表或其他报告'
-          : '访客仅可访问该应用，无法进入网关控制台'
-      }
+      subtitle="通过 /s/<key>/ 独立代理直出，复制地址栏转发始终有效"
       maxWidthClass="max-w-[var(--kw-modal-w-md)]"
       footer={
         <button
@@ -217,37 +253,71 @@ export function ShareSheet() {
         >
           {creating
             ? '正在生成…'
-            : createdURL
+            : createdResult
               ? '再生成一个并复制'
-              : isPageScoped
-                ? '生成当前页分享链接并复制'
-                : '一键生成并复制链接'}
+              : '生成分享链接并复制'}
         </button>
       }
     >
       <div className="space-y-4">
         {/* Generated Link Highlight Card */}
-        {createdURL && (
+        {createdResult && (
           <div className="space-y-2.5 rounded-[var(--radius-md)] border border-emerald-600/25 bg-[var(--color-accent-ok-soft)] p-3.5">
             <div className="flex items-center gap-1.5 text-[var(--font-size-meta)] font-semibold text-[var(--color-accent-ok)]">
               <Check className="h-4 w-4 shrink-0" />
               <span>
-                {createdScope
-                  ? '单页分享链接已复制，访客打开将直达该页面'
-                  : '链接已复制到剪贴板，可直接发送'}
+                {createdResult.network === 'lan'
+                  ? '仅内网分享链接已复制（公网访问将被拦截）'
+                  : '分享链接已复制，访客打开不暴露内部路径'}
               </span>
             </div>
             <code className="block break-all rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-3 py-2 font-mono text-xs text-[var(--color-text-primary)]">
-              {createdURL}
+              {createdResult.share_url}
             </code>
+            {createdResult.lan_url && createdResult.lan_url !== createdResult.share_url && (
+              <div className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] px-3 py-1.5 text-xs">
+                <span className="truncate font-mono text-[var(--color-text-secondary)]">
+                  内网：{createdResult.lan_url}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copyText(createdResult.lan_url!, '已复制内网分享链接')}
+                  className="shrink-0 font-medium text-[var(--color-accent-primary)]"
+                >
+                  复制
+                </button>
+              </div>
+            )}
+            {createdResult.passcode && (
+              <div className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] border border-amber-600/25 bg-[var(--color-bg-surface)] px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-medium text-[var(--color-text-primary)]">
+                  <Lock className="h-3.5 w-3.5 text-amber-600" />
+                  访问口令：<code className="font-mono font-bold tracking-wider">{createdResult.passcode}</code>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copyText(createdResult.passcode!, '已复制访问口令')}
+                  className="shrink-0 font-medium text-[var(--color-accent-primary)]"
+                >
+                  复制口令
+                </button>
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => void copyText(createdURL, '已再次复制链接')}
+                onClick={() =>
+                  void copyText(
+                    createdResult.passcode
+                      ? `${createdResult.share_url}\n访问口令：${createdResult.passcode}`
+                      : createdResult.share_url,
+                    '已再次复制'
+                  )
+                }
                 className="kw-btn-primary h-9 flex-1 rounded-full text-[var(--font-size-meta)]"
               >
                 <Copy className="h-3.5 w-3.5" />
-                <span>复制链接</span>
+                <span>{createdResult.passcode ? '复制链接+口令' : '复制链接'}</span>
               </button>
               {canNativeShare && (
                 <button
@@ -263,7 +333,7 @@ export function ShareSheet() {
           </div>
         )}
 
-        {/* Scope Selector (shown automatically whenever user is viewing a specific subpage) */}
+        {/* Scope Selector */}
         {hasDetectedPage && (
           <div className="space-y-2">
             <div className="px-0.5 text-[var(--font-size-meta)] font-medium text-[var(--color-text-primary)]">
@@ -276,7 +346,7 @@ export function ShareSheet() {
                 onClick={() => {
                   triggerHaptic('selection');
                   setScopeMode('page');
-                  setCreatedURL('');
+                  setCreatedResult(null);
                 }}
                 className="kw-seg-btn w-full"
               >
@@ -289,7 +359,7 @@ export function ShareSheet() {
                 onClick={() => {
                   triggerHaptic('selection');
                   setScopeMode('service');
-                  setCreatedURL('');
+                  setCreatedResult(null);
                 }}
                 className="kw-seg-btn w-full"
               >
@@ -312,7 +382,73 @@ export function ShareSheet() {
           </div>
         )}
 
-        {/* Focused Exact-Target Share Check (answers "has THIS link been shared before?") */}
+        {/* Network Scope Selector (Public+LAN vs LAN-only) */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-0.5">
+            <span className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-primary)]">
+              网络范围
+            </span>
+            {isLanOnlySvc && (
+              <span className="text-xs text-[var(--color-text-muted)]">服务已锁定仅内网</span>
+            )}
+          </div>
+          <div className="kw-segmented grid w-full grid-cols-2">
+            <button
+              type="button"
+              disabled={isLanOnlySvc}
+              data-active={network === 'public' ? 'true' : 'false'}
+              onClick={() => {
+                triggerHaptic('selection');
+                setNetwork('public');
+              }}
+              className="kw-seg-btn w-full disabled:opacity-45"
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>公网 + 内网</span>
+            </button>
+            <button
+              type="button"
+              data-active={network === 'lan' ? 'true' : 'false'}
+              onClick={() => {
+                triggerHaptic('selection');
+                setNetwork('lan');
+              }}
+              className="kw-seg-btn w-full"
+            >
+              <Wifi className="h-3.5 w-3.5" />
+              <span>仅内网可访问</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Duration Selector (including Permanent) */}
+        <div className="space-y-2">
+          <div className="px-0.5 text-[var(--font-size-meta)] font-medium text-[var(--color-text-primary)]">
+            有效期
+          </div>
+          <div className="kw-segmented grid w-full grid-cols-5">
+            {TTL_PRESETS.map((p) => {
+              const active = p.permanent ? permanent : !permanent && ttlMinutes === p.minutes;
+              return (
+                <button
+                  key={p.label}
+                  type="button"
+                  data-active={active ? 'true' : 'false'}
+                  onClick={() => {
+                    triggerHaptic('selection');
+                    setPermanent(p.permanent);
+                    if (!p.permanent) setTtlMinutes(p.minutes);
+                  }}
+                  className="kw-seg-btn w-full px-1 text-xs"
+                >
+                  {p.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Focused Exact-Target Existing Share Status */}
         {sharesLoading ? (
           <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)] px-3.5 py-2.5 text-xs text-[var(--color-text-muted)]">
             <Clock className="h-3.5 w-3.5 shrink-0" />
@@ -325,8 +461,8 @@ export function ShareSheet() {
                 <span className="h-2 w-2 shrink-0 rounded-full bg-amber-600" />
                 <span>
                   {isPageScoped
-                    ? `此页面已分享过（${matchingShares.length} 条有效）`
-                    : `此应用整站已分享过（${matchingShares.length} 条有效）`}
+                    ? `此页面已有 ${matchingShares.length} 条有效分享`
+                    : `此应用已有 ${matchingShares.length} 条整站分享`}
                 </span>
               </div>
             </div>
@@ -338,11 +474,11 @@ export function ShareSheet() {
                 >
                   <div className="min-w-0">
                     <div className="truncate text-[var(--font-size-meta)] font-medium text-[var(--color-text-primary)]">
-                      {s.name || (isPageScoped ? '当前页临时分享' : '整站临时分享')}
+                      {s.name || (s.slug ? `/s/${s.slug}/` : '随机密链')}
                     </div>
                     <div className="mt-0.5 font-mono text-xs text-[var(--color-text-muted)] tabular">
-                      已用 {s.used_count}
-                      {s.max_uses > 0 ? `/${s.max_uses}` : ''} 次 · 截止 {fmtTime(s.expires_at)}
+                      {s.network === 'lan' ? '仅内网' : '公网'} · {s.has_passcode ? '口令' : s.slug ? '短链' : '密链'} ·{' '}
+                      {s.expires_at ? `截止 ${fmtTime(s.expires_at)}` : '永久有效'}
                     </div>
                   </div>
                   <button
@@ -357,56 +493,19 @@ export function ShareSheet() {
                 </div>
               ))}
             </div>
-            <div className="border-t border-amber-600/15 px-3.5 py-2 text-xs text-[var(--color-text-secondary)]">
-              旧链接仅在创建当次显示；如需替换可直接吊销后重新生成。
-            </div>
           </div>
-        ) : (
-          <div className="flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)] px-3.5 py-2.5">
-            <span className="flex min-w-0 items-center gap-2 text-xs font-medium text-[var(--color-text-secondary)]">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600" />
-              <span className="truncate">
-                {isPageScoped ? '此页面当前尚未分享过' : '此应用整站当前尚未分享过'}
-              </span>
-            </span>
-          </div>
-        )}
+        ) : null}
 
-        {/* 1-Row Liquid Glass Duration Selector */}
-        <div className="space-y-2">
-          <div className="px-0.5 text-[var(--font-size-meta)] font-medium text-[var(--color-text-primary)]">
-            有效期
-          </div>
-          <div className="kw-segmented grid w-full grid-cols-5">
-            {TTL_PRESETS.map((p) => {
-              const active = ttl === p.val;
-              return (
-                <button
-                  key={p.val}
-                  type="button"
-                  data-active={active ? 'true' : 'false'}
-                  onClick={() => {
-                    triggerHaptic('selection');
-                    setTtl(p.val);
-                  }}
-                  className="kw-seg-btn w-full px-1 text-xs"
-                >
-                  {p.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Progressive Optional Restrictions with Live Summary */}
+        {/* Progressive Security & Custom Options */}
         <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]">
           <button
             type="button"
             onClick={() => setMoreOpen((v) => !v)}
             className="flex h-11 w-full cursor-pointer items-center justify-between gap-2 px-4 text-left transition-colors hover:bg-[var(--color-bg-canvas)]"
           >
-            <span className="shrink-0 text-[var(--font-size-meta)] font-medium text-[var(--color-text-primary)]">
-              高级选项
+            <span className="flex shrink-0 items-center gap-1.5 text-[var(--font-size-meta)] font-medium text-[var(--color-text-primary)]">
+              <Shield className="h-3.5 w-3.5 text-[var(--color-text-muted)]" />
+              <span>口令 · 短链 · 权限</span>
             </span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
               <span className="truncate">{advancedSummary}</span>
@@ -427,10 +526,45 @@ export function ShareSheet() {
                 <div className="space-y-3 p-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1">
-                      <label
-                        htmlFor="kw-share-name"
-                        className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]"
-                      >
+                      <label htmlFor="kw-share-slug" className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]">
+                        自定义短名（留空生成随机密链）
+                      </label>
+                      <input
+                        id="kw-share-slug"
+                        type="text"
+                        className="kw-input font-mono"
+                        value={slug}
+                        onChange={(e) => setSlug(e.target.value)}
+                        placeholder="如 q3-report"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <label htmlFor="kw-share-pass" className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]">
+                          访问口令（可选）
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setPasscode('auto')}
+                          className="text-xs font-medium text-[var(--color-accent-primary)]"
+                        >
+                          自动随机
+                        </button>
+                      </div>
+                      <input
+                        id="kw-share-pass"
+                        type="text"
+                        className="kw-input font-mono"
+                        value={passcode}
+                        onChange={(e) => setPasscode(e.target.value)}
+                        placeholder="4-64 位或 auto"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <label htmlFor="kw-share-name" className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]">
                         备注
                       </label>
                       <input
@@ -439,18 +573,11 @@ export function ShareSheet() {
                         className="kw-input"
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder={
-                          isPageScoped && shareContext?.pageTitle
-                            ? shareContext.pageTitle
-                            : '发给谁（可选）'
-                        }
+                        placeholder="发给谁 / 标题（可选）"
                       />
                     </div>
                     <div className="space-y-1">
-                      <label
-                        htmlFor="kw-share-max"
-                        className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]"
-                      >
+                      <label htmlFor="kw-share-max" className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]">
                         最多访问次数
                       </label>
                       <input
@@ -460,16 +587,14 @@ export function ShareSheet() {
                         className="kw-input font-mono"
                         value={maxUses}
                         onChange={(e) => setMaxUses(e.target.value)}
-                        placeholder="0 为不限"
+                        placeholder="0 为不限，1 为阅后即焚"
                       />
                     </div>
                   </div>
+
                   {!hasDetectedPage && (
                     <div className="space-y-1">
-                      <label
-                        htmlFor="kw-share-subpath"
-                        className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]"
-                      >
+                      <label htmlFor="kw-share-subpath" className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]">
                         限定子路径（留空分享整个应用）
                       </label>
                       <input
@@ -482,38 +607,29 @@ export function ShareSheet() {
                       />
                     </div>
                   )}
-                  <div className="divide-y divide-[var(--color-border-subtle)] overflow-hidden rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)]">
-                    {!isPageScoped && (
-                      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                        <div className="min-w-0">
-                          <div className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-primary)]">
-                            附加全屏 App 外壳
-                          </div>
-                          <div className="text-xs text-[var(--color-text-secondary)]">
-                            默认关闭，向访客直开纯净页面
-                          </div>
-                        </div>
-                        <Switch
-                          checked={appShell}
-                          onChange={() => setAppShell((v) => !v)}
-                          ariaLabel="附加全屏 App 外壳"
-                        />
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                      <div className="min-w-0">
-                        <div className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-primary)]">
-                          允许 WebSocket
-                        </div>
-                        <div className="text-xs text-[var(--color-text-secondary)]">
-                          实时对话 / 终端 / 热更新
-                        </div>
-                      </div>
-                      <Switch
-                        checked={allowWS}
-                        onChange={() => setAllowWS((v) => !v)}
-                        ariaLabel="允许 WebSocket"
-                      />
+
+                  <div className="space-y-1.5">
+                    <div className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]">
+                      操作权限
+                    </div>
+                    <div className="kw-segmented grid w-full grid-cols-3">
+                      {CAP_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          data-active={capability === opt.value ? 'true' : 'false'}
+                          onClick={() => {
+                            triggerHaptic('selection');
+                            setCapability(opt.value);
+                          }}
+                          className="kw-seg-btn w-full px-1 text-xs"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="px-0.5 text-xs text-[var(--color-text-muted)]">
+                      {CAP_OPTIONS.find((c) => c.value === capability)?.desc}
                     </div>
                   </div>
                 </div>
@@ -522,7 +638,7 @@ export function ShareSheet() {
           </AnimatePresence>
         </div>
 
-        {/* Quiet Single-Line Link to Dedicated Unified Share Management */}
+        {/* Link to Unified Share Management */}
         <button
           type="button"
           onClick={handleOpenUnifiedManager}
@@ -530,12 +646,12 @@ export function ShareSheet() {
         >
           <span className="flex min-w-0 items-center gap-2">
             <History className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
-            <span className="truncate">管理全部临时分享</span>
+            <span className="truncate">管理全部分享 · 分享任意内网链接/本地文件</span>
           </span>
           <span className="flex shrink-0 items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
             {otherSharesCount > 0 && (
               <span className="rounded-full bg-[var(--color-bg-subtle)] px-2 py-0.5 font-mono font-medium text-[var(--color-text-secondary)] tabular">
-                本应用另有 {otherSharesCount} 条
+                另有 {otherSharesCount} 条
               </span>
             )}
             <ChevronRight className="h-3.5 w-3.5" />

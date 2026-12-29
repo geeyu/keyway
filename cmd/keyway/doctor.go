@@ -134,8 +134,8 @@ func checkDoctorDatabase(dataDir string) (doctorCheck, string) {
 			return doctorCheck{
 				Name:   "database",
 				Status: "warn",
-				Detail: fmt.Sprintf("%s 不存在：尚未初始化，启动 `keyway serve` 后访问 `/setup` 或运行 `keyway init`", dbPath),
-				Hint:   "启动 `keyway serve` 后打开 `/setup`，或运行 `keyway init` 初始化管理员账号",
+				Detail: fmt.Sprintf("%s 不存在：尚未初始化，启动 `keyway serve` 后访问 `/_/auth/setup` 或运行 `keyway init`", dbPath),
+				Hint:   "启动 `keyway serve` 后打开 `/_/auth/setup`，或运行 `keyway init` 初始化管理员账号",
 			}, ""
 		}
 		return doctorCheck{
@@ -218,7 +218,7 @@ func checkDoctorDatabase(dataDir string) (doctorCheck, string) {
 	}
 	if owner == nil {
 		status = "warn"
-		hints = append(hints, "尚未初始化管理员，启动 `keyway serve` 后访问 `/setup` 或运行 `keyway init`")
+		hints = append(hints, "尚未初始化管理员，启动 `keyway serve` 后访问 `/_/auth/setup` 或运行 `keyway init`")
 	}
 	if settings.TrustedProxy != "" && domain.IsTrustedProxyTooBroad(settings.TrustedProxy) {
 		status = "warn"
@@ -236,7 +236,7 @@ func checkDoctorDatabase(dataDir string) (doctorCheck, string) {
 func checkDoctorGatewayHealth(port int) doctorCheck {
 	ok, ver, err := checkHealthz(port, 2*time.Second)
 	if err == nil && ok {
-		detail := fmt.Sprintf("http://127.0.0.1:%d/healthz 正常", port)
+		detail := fmt.Sprintf("http://127.0.0.1:%d/_/healthz 正常", port)
 		if ver != "" {
 			detail += fmt.Sprintf(" (version=%s)", ver)
 		}
@@ -249,7 +249,7 @@ func checkDoctorGatewayHealth(port int) doctorCheck {
 	return doctorCheck{
 		Name:   "gateway_health",
 		Status: "warn",
-		Detail: fmt.Sprintf("http://127.0.0.1:%d/healthz 未响应 (%v)", port, err),
+		Detail: fmt.Sprintf("http://127.0.0.1:%d/_/healthz 未响应 (%v)", port, err),
 		Hint:   "运行 `keyway serve` 前台启动，或运行 `keyway daemon install` 安装后台常驻服务",
 	}
 }

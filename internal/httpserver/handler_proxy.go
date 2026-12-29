@@ -10,7 +10,6 @@ import (
 	"github.com/geeyu/keyway/internal/domain"
 	"github.com/geeyu/keyway/internal/proxy"
 	"github.com/geeyu/keyway/internal/router"
-	"github.com/geeyu/keyway/internal/web"
 )
 
 func stripHostPort(hostport string) string {
@@ -63,15 +62,17 @@ func (s *Server) isDirectLANRequest(r *http.Request) bool {
 	return domain.IsPrivateIP(net.ParseIP(stripHostPort(r.RemoteAddr)))
 }
 
-// handlePrefixProxy handles /p/<service-path>/... requests across all 4 access modes:
-//   - private:  requires owner session, scoped token, or temporary share cookie
+// handlePrefixProxy handles /p/<service-path>/... requests across all 4 service access modes:
+//   - private:  requires owner session or scoped access token
 //   - lan:      direct LAN/mesh requests pass without login; public edge requires auth
 //   - lan_only: direct LAN/mesh requests pass without login; public edge strictly returns 403
-//   - public:   anonymous HTTP passes through; WS requires auth/share/token (or direct LAN)
+//   - public:   anonymous HTTP passes through; WS requires auth/token (or direct LAN)
+//
+// Guest shares are decoupled and served directly at /s/<key>/... without touching /p/.
 func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 	snap := s.router.Snapshot()
 	if snap.Owner == nil {
-		http.Redirect(w, r, "/setup", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/setup", http.StatusFound)
 		return
 	}
 
@@ -86,24 +87,15 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Authenticate via browser session, scoped proxy token, or single-service/single-page share cookie.
+	// Authenticate via browser session or scoped proxy token.
 	sess := s.currentSession(r)
 	authedBySession := sess.Valid
 	authedByToken := false
-	authedByShare := false
-	shareScopeDenied := false
-	shareScope := ""
 	if !authedBySession && match != nil {
 		authedByToken = s.verifyProxyToken(r, match.Service, ws)
-		if !authedByToken {
-			authedByShare, shareScopeDenied, shareScope = s.checkShareAccess(r, match.Service, match.RemainingPath, ws)
-		}
 	}
 
-	// Direct LAN/mesh (for lan/lan_only) and public HTTP passthrough MUST be evaluated
-	// before shareScopeDenied so a leftover single-page kw_share cookie from an earlier
-	// visit never locks out legitimate LAN or public access.
-	if match != nil && !authedBySession && !authedByToken && !authedByShare {
+	if match != nil && !authedBySession && !authedByToken {
 		mode := match.Service.EffectiveAccessMode()
 		// Direct LAN / mesh passthrough for lan and lan_only services (supports HTTP + WS).
 		if (mode == domain.AccessLAN || mode == domain.AccessLANOnly) && directLAN {
@@ -125,26 +117,12 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if shareScopeDenied {
-		setGatewaySecurityHeaders(w)
-		if !ws && strings.Contains(r.Header.Get("Accept"), "text/html") {
-			s.web.RenderShareDenied(w, http.StatusForbidden, web.ShareDeniedPageData{
-				SiteTitle:   snap.Settings.SiteTitle,
-				RequestPath: r.URL.Path,
-				LoginURL:    "/login?next=" + url.QueryEscape(r.URL.RequestURI()),
-			})
-			return
-		}
-		http.Error(w, "该临时分享链接仅授权访问指定页面，无权访问当前路径", http.StatusForbidden)
-		return
-	}
-
-	if !authedBySession && !authedByToken && !authedByShare {
+	if !authedBySession && !authedByToken {
 		if ws {
 			http.Error(w, "WebSocket requires gateway authentication or access token", http.StatusUnauthorized)
 			return
 		}
-		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 		return
 	}
 
@@ -163,12 +141,11 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Never inject owner SSO identity headers for anonymous temporary share recipients.
 	ssoUser := ""
 	if (authedBySession || authedByToken) && snap.Owner != nil {
 		ssoUser = snap.Owner.Username
 	}
-	s.proxyMatched(w, r, match, ssoUser, authedByShare, shareScope, ws)
+	s.proxyMatched(w, r, match, ssoUser, false, "", ws)
 }
 
 func (s *Server) proxyMatched(w http.ResponseWriter, r *http.Request, match *router.Match, ssoUser string, dropOrigin bool, shareScope string, isWS bool) {
@@ -237,12 +214,19 @@ func (s *Server) forwardAsIsWithScope(w http.ResponseWriter, r *http.Request, sv
 	s.proxy.Forward(w, r, svc, fc)
 }
 
-// handleRootPathService serves claimed root_paths (ordinary HTTP public; WS always authenticated).
+// handleRootPathService serves claimed root_paths (ordinary HTTP public except lan_only; WS always authenticated).
 func (s *Server) handleRootPathService(w http.ResponseWriter, r *http.Request) bool {
 	snap := s.router.Snapshot()
 	match := snap.MatchRootPath(r.URL.Path)
 	if match == nil {
 		return false
+	}
+
+	// Hard isolation: lan_only services are NEVER reachable through the public edge, even via root_paths.
+	if match.Service.EffectiveAccessMode() == domain.AccessLANOnly && !s.isDirectLANRequest(r) {
+		setGatewaySecurityHeaders(w)
+		http.Error(w, "该服务已设为「仅限内网 / 组网访问」，禁止通过公网域名穿透", http.StatusForbidden)
+		return true
 	}
 
 	ws := isWebSocketUpgrade(r)
@@ -311,6 +295,9 @@ func (s *Server) handleRefererProxy(w http.ResponseWriter, r *http.Request) bool
 	if err != nil || u.Path == "" {
 		return false
 	}
+	if strings.HasPrefix(u.Path, domain.SharePrefix+"/") {
+		return s.handleShareRefererProxy(w, r, u.Path)
+	}
 	snap := s.router.Snapshot()
 	match := snap.MatchProxyPath(u.Path)
 	if match == nil {
@@ -324,13 +311,6 @@ func (s *Server) handleRefererProxy(w http.ResponseWriter, r *http.Request) bool
 	if sess.Valid {
 		s.maybeRefreshSession(w, r, sess)
 		s.forwardAsIs(w, r, match.Service, match.Prefix, snap.Owner.Username, false)
-		return true
-	}
-	if allowed, denied, scope := s.checkShareAccess(r, match.Service, r.URL.Path, isWebSocketUpgrade(r)); allowed {
-		s.forwardAsIsWithScope(w, r, match.Service, match.Prefix, "", true, scope)
-		return true
-	} else if denied {
-		http.Error(w, "该临时分享链接仅授权访问指定页面", http.StatusForbidden)
 		return true
 	}
 	if s.allowAnonymousSubresource(r, match.Service) {
@@ -360,18 +340,11 @@ func (s *Server) handleRouteCookieProxy(w http.ResponseWriter, r *http.Request) 
 		s.forwardAsIs(w, r, match.Service, match.Prefix, snap.Owner.Username, false)
 		return true
 	}
-	if allowed, denied, scope := s.checkShareAccess(r, match.Service, r.URL.Path, isWebSocketUpgrade(r)); allowed {
-		s.forwardAsIsWithScope(w, r, match.Service, match.Prefix, "", true, scope)
-		return true
-	} else if denied {
-		http.Error(w, "该临时分享链接仅授权访问指定页面", http.StatusForbidden)
-		return true
-	}
 	if s.allowAnonymousSubresource(r, match.Service) {
 		s.forwardAsIs(w, r, match.Service, match.Prefix, "", true)
 		return true
 	}
-	http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+	http.Redirect(w, r, domain.SystemPrefix+"/auth/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 	return true
 }
 
@@ -395,24 +368,6 @@ func (s *Server) handleDefaultServiceProxy(w http.ResponseWriter, r *http.Reques
 	s.maybeRefreshSession(w, r, sess)
 	s.forwardAsIs(w, r, svc, domain.ProxyPrefix+svc.Path, snap.Owner.Username, false)
 	return true
-}
-
-func (s *Server) tryForwardBackendLogin(w http.ResponseWriter, r *http.Request) bool {
-	sess := s.currentSession(r)
-	if !sess.Valid {
-		return false
-	}
-	referer := r.Header.Get("Referer")
-	origin := r.Header.Get("Origin")
-	ct := r.Header.Get("Content-Type")
-	isKeywayForm := r.URL.Path == "/login" &&
-		strings.Contains(ct, "application/x-www-form-urlencoded") &&
-		!strings.Contains(referer, domain.ProxyPrefix+"/") &&
-		!strings.Contains(origin, domain.ProxyPrefix+"/")
-	if isKeywayForm {
-		return false
-	}
-	return s.handleRefererProxy(w, r) || s.handleRouteCookieProxy(w, r)
 }
 
 func (s *Server) handleProxyEscape(w http.ResponseWriter, r *http.Request) bool {

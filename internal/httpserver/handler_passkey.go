@@ -352,7 +352,7 @@ func (s *Server) handleAPIPasskeyFinish(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleAPIPasskeyByID(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/passkeys/")
+	id := strings.TrimPrefix(r.URL.Path, domain.SystemPrefix+"/api/passkeys/")
 	if id == "" || strings.Contains(id, "/") {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
@@ -481,7 +481,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 
 	next := body.Next
 	if !validNextPath(next) {
-		next = "/"
+		next = domain.SystemPrefix + "/"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": next})
 }

@@ -72,7 +72,7 @@ export function SettingsEditSheet({
 
     setSaving(true);
     try {
-      const data = await api<{ settings?: Settings }>('/api/settings', { method: 'PUT', body: patch });
+      const data = await api<{ settings?: Settings }>('/_/api/settings', { method: 'PUT', body: patch });
       if (data.settings) updateSettingsLocal(data.settings);
       toast.success('网关设置已保存');
       onClose();

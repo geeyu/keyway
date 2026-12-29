@@ -86,12 +86,21 @@ type TwoFASetupPageData struct {
 	Error     string
 }
 
-// ShareDeniedPageData supplies values to the 403 HTML page when a scoped kw_share
-// cookie attempts to visit a path outside its authorized target_path.
+// ShareDeniedPageData supplies values to the 403 HTML page when a share request is restricted.
 type ShareDeniedPageData struct {
 	SiteTitle   string
 	RequestPath string
+	Reason      string
 	LoginURL    string
+}
+
+// ShareUnlockPageData supplies values to the passcode unlock page for /s/<key>/.
+type ShareUnlockPageData struct {
+	SiteTitle string
+	ShareName string
+	ShareKey  string
+	Next      string
+	Error     string
 }
 
 // AppQuickItem is a lightweight service entry for switching apps inside /app/<slug>.
@@ -198,6 +207,7 @@ func New() (*Renderer, error) {
 		"twofa_setup.html",
 		"notfound.html",
 		"share_denied.html",
+		"share_unlock.html",
 	}
 	tpls := make(map[string]*template.Template, len(pages)+1)
 	for _, p := range pages {
@@ -281,10 +291,10 @@ func (r *Renderer) ManifestJSON(siteTitle string) []byte {
 		siteTitle = domain.DefaultSiteTitle
 	}
 	m := map[string]any{
-		"id":               "/",
+		"id":               "/_/",
 		"name":             siteTitle,
 		"short_name":       shortAppName(siteTitle, 12),
-		"start_url":        "/",
+		"start_url":        "/_/",
 		"scope":            "/",
 		"display":          "standalone",
 		"background_color": "#f6f7f9",
@@ -305,7 +315,7 @@ func (r *Renderer) ServiceManifestJSON(svc domain.Service, slug string) []byte {
 	if name == "" {
 		name = domain.DefaultSiteTitle
 	}
-	appPath := "/app/" + strings.Trim(slug, "/")
+	appPath := "/_/app/" + strings.Trim(slug, "/")
 	tag := r.ServiceIconCacheTag(svc.Icon)
 	m := map[string]any{
 		"id":               appPath,
@@ -659,10 +669,19 @@ func (r *Renderer) RenderNotFound(w http.ResponseWriter, status int, siteTitle s
 
 func (r *Renderer) RenderShareDenied(w http.ResponseWriter, status int, data ShareDeniedPageData) {
 	if data.LoginURL == "" {
-		data.LoginURL = "/login"
+		data.LoginURL = "/_/auth/login"
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	r.render(w, status, "share_denied.html", "无权访问当前路径", data.SiteTitle, data, "")
+}
+
+func (r *Renderer) RenderShareUnlock(w http.ResponseWriter, status int, data ShareUnlockPageData) {
+	title := "需要访问口令"
+	if data.ShareName != "" {
+		title = data.ShareName + " — 口令验证"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	r.render(w, status, "share_unlock.html", title, data.SiteTitle, data, "")
 }
 
 // RenderAppShell renders the standalone full-screen PWA App Shell for /app/<slug>.

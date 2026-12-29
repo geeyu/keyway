@@ -15,7 +15,7 @@
     <h1 class="auth-title">登录网关</h1>
     <p class="auth-lead">输入账号密码并通过两步验证登录。</p>
     <div class="alert alert-danger" id="login-alert" role="alert" style="margin-bottom:16px;{{if not .Data.Error}}display:none{{end}}">{{.Data.Error}}</div>
-    <form method="POST" action="/login" class="auth-form">
+    <form method="POST" action="/_/auth/login" class="auth-form">
       <input type="hidden" name="next" id="login-next" value="{{.Data.Next}}">
       <div class="field">
         <label for="username">用户名</label>
@@ -89,7 +89,7 @@
     var orig = pkBtn.innerHTML;
     pkBtn.textContent = '请在设备上确认验证…';
     try {
-      var res1 = await fetch('/login/passkey/begin', { method: 'POST', credentials: 'same-origin' });
+      var res1 = await fetch('/_/auth/passkey/begin', { method: 'POST', credentials: 'same-origin' });
       var d1 = await res1.json();
       if (!res1.ok) throw new Error(d1.error || '初始化 Passkey 登录失败');
       var pk = d1.options.publicKey;
@@ -112,7 +112,7 @@
         }
       };
       var nextInput = document.getElementById('login-next');
-      var res2 = await fetch('/login/passkey/finish', {
+      var res2 = await fetch('/_/auth/passkey/finish', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
@@ -124,7 +124,7 @@
       });
       var d2 = await res2.json();
       if (!res2.ok) throw new Error(d2.error || 'Passkey 验证失败');
-      window.location.href = d2.redirect || '/';
+      window.location.href = d2.redirect || '/_/';
     } catch (err) {
       if (err && err.name === 'NotAllowedError') {
         showAlert('已取消 Passkey 验证');

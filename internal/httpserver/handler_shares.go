@@ -1,16 +1,27 @@
 package httpserver
 
 import (
+	"crypto/rand"
 	"fmt"
+	"math/big"
 	"net/http"
+	"net/url"
+	pathpkg "path"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/geeyu/keyway/internal/auth"
 	"github.com/geeyu/keyway/internal/domain"
+	"github.com/geeyu/keyway/internal/proxy"
+	"github.com/geeyu/keyway/internal/router"
+	"github.com/geeyu/keyway/internal/sysports"
+	"github.com/geeyu/keyway/internal/web"
 )
 
-// ---- /api/shares & /api/shares/:id ----
+// ---- /_/api/shares & /_/api/shares/:id ----
 
 func (s *Server) handleAPIShares(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -22,58 +33,133 @@ func (s *Server) handleAPIShares(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"shares": list})
+
 	case http.MethodPost:
 		var body struct {
+			TargetType string `json:"target_type"` // "service" | "upstream" | "static"
 			ServiceID  string `json:"service_id"`
-			Name       string `json:"name"`
 			TargetPath string `json:"target_path"`
-			TTLMinutes int    `json:"ttl_minutes"`
+			TargetURL  string `json:"target_url"`
+			Name       string `json:"name"`
+			Slug       string `json:"slug"`
+			Network    string `json:"network"`    // "public" | "lan"
+			Capability string `json:"capability"` // "readonly" | "interactive" | "realtime"
+			Passcode   string `json:"passcode"`   // "" | "auto" | 4-64 chars
 			MaxUses    int    `json:"max_uses"`
+			TTLMinutes int    `json:"ttl_minutes"`
+			TTLSeconds int    `json:"ttl_seconds"`
+			Permanent  bool   `json:"permanent"`
 			AllowWS    *bool  `json:"allow_ws"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
 			writeDecodeError(w, err)
 			return
 		}
-		if body.TTLMinutes <= 0 {
-			body.TTLMinutes = 60
+
+		// Determine TTL: permanent => 0; explicit ttl_seconds/ttl_minutes => exact; otherwise default 7d.
+		var ttl time.Duration
+		switch {
+		case body.Permanent:
+			ttl = 0
+		case body.TTLSeconds > 0:
+			ttl = time.Duration(body.TTLSeconds) * time.Second
+		case body.TTLMinutes > 0:
+			ttl = time.Duration(body.TTLMinutes) * time.Minute
+		default:
+			ttl = 7 * 24 * time.Hour
 		}
-		allowWS := true
-		if body.AllowWS != nil {
-			allowWS = *body.AllowWS
+
+		capMode := domain.ShareCapability(strings.TrimSpace(body.Capability))
+		if capMode == "" && body.AllowWS != nil && *body.AllowWS {
+			capMode = domain.ShareCapRealtime
 		}
-		link, raw, err := s.store.CreateShareLinkWithPath(
-			body.ServiceID,
-			body.Name,
-			body.TargetPath,
-			allowWS,
-			body.MaxUses,
-			time.Duration(body.TTLMinutes)*time.Minute,
-		)
+
+		passcode := strings.TrimSpace(body.Passcode)
+		generatedPasscode := ""
+		if strings.EqualFold(passcode, "auto") {
+			code, err := generateSharePasscode(6)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "生成随机口令失败"})
+				return
+			}
+			passcode = code
+			generatedPasscode = code
+		}
+
+		link, rawKey, err := s.store.CreateShare(domain.CreateShareInput{
+			Name:       body.Name,
+			Slug:       body.Slug,
+			TargetType: domain.ShareTargetType(strings.TrimSpace(body.TargetType)),
+			ServiceID:  body.ServiceID,
+			TargetPath: body.TargetPath,
+			TargetURL:  body.TargetURL,
+			Network:    domain.ShareNetwork(strings.TrimSpace(body.Network)),
+			Capability: capMode,
+			Passcode:   passcode,
+			MaxUses:    body.MaxUses,
+			TTL:        ttl,
+		}, s.proxy.Dialer().AssertNotSelfTarget)
 		if err != nil {
 			writeDomainError(w, err)
 			return
 		}
-		origin := s.router.Snapshot().Settings.PublicOrigin
-		if origin == "" {
-			origin = s.forwardedProto(r) + "://" + s.forwardedHost(r)
-		}
-		shareURL := strings.TrimRight(origin, "/") + "/s/" + raw
 
-		s.audit(domain.ActionShareCreated, link.ServiceID, domain.ResultOK, r,
-			fmt.Sprintf("id=%s path=%q ttl=%dm max_uses=%d", link.ID, link.TargetPath, body.TTLMinutes, link.MaxUses))
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"share":     link,
-			"raw_token": raw,
-			"share_url": shareURL,
-		})
+		sharePath := domain.SharePrefix + "/" + rawKey + "/"
+		pubOrigin := strings.TrimRight(s.router.Snapshot().Settings.PublicOrigin, "/")
+		if pubOrigin == "" && !s.isDirectLANRequest(r) {
+			pubOrigin = s.forwardedProto(r) + "://" + s.forwardedHost(r)
+		}
+		lanOrigins := sysports.DetectLANOrigins(s.opts.ListenPort)
+		lanURL := ""
+		if len(lanOrigins) > 0 {
+			lanURL = strings.TrimRight(lanOrigins[0], "/") + sharePath
+		}
+		pubURL := ""
+		if link.EffectiveNetwork() == domain.ShareNetworkPublic && pubOrigin != "" {
+			pubURL = pubOrigin + sharePath
+		}
+		primaryURL := pubURL
+		if primaryURL == "" {
+			primaryURL = lanURL
+		}
+		if primaryURL == "" {
+			primaryURL = s.forwardedProto(r) + "://" + s.forwardedHost(r) + sharePath
+		}
+
+		auditTarget := link.ServiceID
+		if auditTarget == "" {
+			auditTarget = link.TargetURL
+		}
+		ttlLabel := "permanent"
+		if ttl > 0 {
+			ttlLabel = ttl.String()
+		}
+		s.audit(domain.ActionShareCreated, auditTarget, domain.ResultOK, r,
+			fmt.Sprintf("id=%s type=%s net=%s gate=%s cap=%s ttl=%s max_uses=%d",
+				link.ID, link.TargetType, link.Network, link.Gate, link.Capability, ttlLabel, link.MaxUses))
+
+		resp := map[string]any{
+			"share":      link,
+			"raw_key":    rawKey,
+			"share_path": sharePath,
+			"share_url":  primaryURL,
+			"lan_url":    lanURL,
+		}
+		if pubURL != "" {
+			resp["public_url"] = pubURL
+		}
+		if generatedPasscode != "" {
+			resp["passcode"] = generatedPasscode
+		}
+		writeJSON(w, http.StatusCreated, resp)
+
 	default:
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 	}
 }
 
 func (s *Server) handleAPIShareByID(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/shares/")
+	id := strings.TrimPrefix(r.URL.Path, domain.SystemPrefix+"/api/shares/")
 	if id == "" || strings.Contains(id, "/") {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
@@ -90,86 +176,463 @@ func (s *Server) handleAPIShareByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// ---- Public share redemption: GET /s/<raw_token> ----
+// ---- Passcode unlock endpoint: POST /_/auth/share-unlock ----
 
-func (s *Server) handleShareRedeem(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleShareUnlock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	snap := s.router.Snapshot()
+	siteTitle := snap.Settings.SiteTitle
+
+	if !auth.SameOriginRequest(r) {
+		setGatewaySecurityHeaders(w)
+		s.web.RenderShareUnlock(w, http.StatusForbidden, web.ShareUnlockPageData{
+			SiteTitle: siteTitle,
+			Error:     "跨站请求被拒绝",
+		})
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		setGatewaySecurityHeaders(w)
+		s.web.RenderShareUnlock(w, http.StatusBadRequest, web.ShareUnlockPageData{
+			SiteTitle: siteTitle,
+			Error:     "请求解析失败",
+		})
+		return
+	}
+
+	key := strings.Trim(strings.TrimSpace(r.FormValue("key")), "/")
+	passcode := strings.TrimSpace(r.FormValue("passcode"))
+	next := strings.TrimSpace(r.FormValue("next"))
+	sharePrefix := domain.SharePrefix + "/" + key + "/"
+	if !strings.HasPrefix(next, sharePrefix) || strings.ContainsAny(next, "\r\n") {
+		next = sharePrefix
+	}
+
+	link, err := s.store.LookupShareByKey(key)
+	if err != nil || link == nil || link.IsExpired(time.Now().UTC()) {
+		setGatewaySecurityHeaders(w)
+		s.web.RenderNotFound(w, http.StatusNotFound, siteTitle)
+		return
+	}
+	if link.EffectiveNetwork() == domain.ShareNetworkLAN && !s.isDirectLANRequest(r) {
+		setGatewaySecurityHeaders(w)
+		http.Error(w, "该分享仅限内网 / 组网访问，禁止通过公网域名打开", http.StatusForbidden)
+		return
+	}
+	if link.IsExhausted() {
+		setGatewaySecurityHeaders(w)
+		http.Error(w, "该分享链接已达到最大访问次数上限", http.StatusGone)
+		return
+	}
+	if !link.HasPasscode {
+		http.Redirect(w, r, next, http.StatusFound)
+		return
+	}
+
+	ip := s.auth.ClientIP(r)
+	rateKey := "share_unlock|" + ip + "|" + link.ID
+	if s.shareLimiter.IsBlocked(rateKey) {
+		setGatewaySecurityHeaders(w)
+		s.web.RenderShareUnlock(w, http.StatusTooManyRequests, web.ShareUnlockPageData{
+			SiteTitle: siteTitle,
+			ShareName: shareDisplayTitle(*link),
+			ShareKey:  key,
+			Next:      next,
+			Error:     "尝试次数过多，请 15 分钟后再试",
+		})
+		return
+	}
+
+	if bcrypt.CompareHashAndPassword([]byte(link.PasscodeHash), []byte(passcode)) != nil {
+		s.shareLimiter.RecordFailure(rateKey)
+		setGatewaySecurityHeaders(w)
+		s.web.RenderShareUnlock(w, http.StatusUnauthorized, web.ShareUnlockPageData{
+			SiteTitle: siteTitle,
+			ShareName: shareDisplayTitle(*link),
+			ShareKey:  key,
+			Next:      next,
+			Error:     "访问口令不正确，请重试",
+		})
+		return
+	}
+
+	s.shareLimiter.Reset(rateKey)
+	secure := s.isSecure(r)
+	w.Header().Add("Set-Cookie", s.auth.SetShareUnlockCookie(link.ID, link.TokenHash, sharePrefix, link.ExpiresAt, secure))
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+// ---- Path-native decoupled Share proxy & static hosting: /s/<key>[/<subpath>] ----
+
+func (s *Server) handleShareProxy(w http.ResponseWriter, r *http.Request) {
 	snap := s.router.Snapshot()
 	if snap.Owner == nil {
-		http.Redirect(w, r, "/setup", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/setup", http.StatusFound)
 		return
 	}
-	raw := strings.TrimPrefix(r.URL.Path, "/s/")
-	raw = strings.Trim(raw, "/")
-	if raw == "" || strings.Contains(raw, "/") {
-		setGatewaySecurityHeaders(w)
-		s.web.RenderNotFound(w, http.StatusNotFound, snap.Settings.SiteTitle)
-		return
-	}
-	link, err := s.store.RedeemShareLink(raw)
-	if err != nil || link == nil {
+
+	key, hasSlash, rem := parseShareURLPath(r.URL.Path)
+	if key == "" {
 		setGatewaySecurityHeaders(w)
 		s.web.RenderNotFound(w, http.StatusNotFound, snap.Settings.SiteTitle)
 		return
 	}
 
-	var target *domain.Service
-	for i := range snap.Services {
-		if snap.Services[i].ID == link.ServiceID {
-			target = &snap.Services[i]
-			break
+	link, err := s.store.LookupShareByKey(key)
+	if err != nil || link == nil || link.IsExpired(time.Now().UTC()) {
+		setGatewaySecurityHeaders(w)
+		s.web.RenderNotFound(w, http.StatusNotFound, snap.Settings.SiteTitle)
+		return
+	}
+
+	directLAN := s.isDirectLANRequest(r)
+	if link.EffectiveNetwork() == domain.ShareNetworkLAN && !directLAN {
+		setGatewaySecurityHeaders(w)
+		if !isWebSocketUpgrade(r) && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			s.web.RenderShareDenied(w, http.StatusForbidden, web.ShareDeniedPageData{
+				SiteTitle:   snap.Settings.SiteTitle,
+				RequestPath: r.URL.Path,
+				Reason:      "该分享仅限内网 / 组网环境访问，已拒绝公网域名请求",
+				LoginURL:    domain.SystemPrefix + "/auth/login",
+			})
+			return
+		}
+		http.Error(w, "该分享仅限内网 / 组网访问，禁止通过公网域名打开", http.StatusForbidden)
+		return
+	}
+
+	virtSvc, singleFileScope, defaultQuery, statusCode, resolveErr := s.resolveShareTarget(snap, *link, directLAN)
+	if resolveErr != "" {
+		setGatewaySecurityHeaders(w)
+		if statusCode == http.StatusForbidden {
+			http.Error(w, resolveErr, http.StatusForbidden)
+			return
+		}
+		s.web.RenderNotFound(w, http.StatusNotFound, snap.Settings.SiteTitle)
+		return
+	}
+
+	// Mandatory anti-leak and anti-index headers on every share response.
+	w.Header().Set("Referrer-Policy", "same-origin")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+
+	sharePrefix := domain.SharePrefix + "/" + key
+	cookiePath := sharePrefix + "/"
+
+	// Normalize /s/<key> -> /s/<key>/ for GET/HEAD so relative sub-assets resolve cleanly
+	// and Path=/s/<key>/ cookies always match.
+	if !hasSlash && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		dest := cookiePath
+		if r.URL.RawQuery != "" {
+			dest += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, dest, http.StatusFound)
+		return
+	}
+
+	// Passcode gate (orthogonal to network & lifecycle).
+	if link.HasPasscode && !s.auth.ValidateShareUnlockCookie(r.Header.Get("Cookie"), link.ID, link.TokenHash) {
+		if link.IsExhausted() {
+			setGatewaySecurityHeaders(w)
+			http.Error(w, "该分享链接已达到最大访问次数上限", http.StatusGone)
+			return
+		}
+		if isWebSocketUpgrade(r) || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+			http.Error(w, "该分享需要口令解锁", http.StatusUnauthorized)
+			return
+		}
+		setGatewaySecurityHeaders(w)
+		s.web.RenderShareUnlock(w, http.StatusUnauthorized, web.ShareUnlockPageData{
+			SiteTitle: snap.Settings.SiteTitle,
+			ShareName: shareDisplayTitle(*link),
+			ShareKey:  key,
+			Next:      r.URL.RequestURI(),
+		})
+		return
+	}
+
+	// Max-uses enforcement (path-scoped kw_sv prevents sub-assets from double-counting).
+	if link.MaxUses > 0 {
+		if !s.auth.ValidateShareVisitCookie(r.Header.Get("Cookie"), link.ID) {
+			ok, cerr := s.store.ConsumeShareUse(link.ID)
+			if cerr != nil || !ok {
+				setGatewaySecurityHeaders(w)
+				http.Error(w, "该分享链接已达到最大访问次数上限", http.StatusGone)
+				return
+			}
+			w.Header().Add("Set-Cookie", s.auth.SetShareVisitCookie(link.ID, cookiePath, link.ExpiresAt, s.isSecure(r)))
+		}
+	} else if (rem == "/" || rem == "") && r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
+		go s.store.TouchShareUse(link.ID)
+	}
+
+	// Capability enforcement (readonly | interactive | realtime).
+	ws := isWebSocketUpgrade(r)
+	capMode := link.EffectiveCapability()
+	if ws {
+		if capMode != domain.ShareCapRealtime || !virtSvc.WebSocket {
+			http.Error(w, "该分享未开启 WebSocket 权限", http.StatusForbidden)
+			return
+		}
+	} else if capMode == domain.ShareCapReadOnly {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			http.Error(w, "该分享为只读模式，禁止写操作", http.StatusMethodNotAllowed)
+			return
 		}
 	}
-	if target == nil {
-		setGatewaySecurityHeaders(w)
-		s.web.RenderNotFound(w, http.StatusNotFound, snap.Settings.SiteTitle)
+
+	// For single-file service shares (e.g. TargetPath="/report.html"), ensure guest cannot reach sibling files.
+	if singleFileScope != "" && rem != "" && rem != "/" {
+		parentDir := pathpkg.Dir(singleFileScope)
+		serviceRel := pathpkg.Join(parentDir, rem)
+		if strings.HasSuffix(rem, "/") && serviceRel != "/" {
+			serviceRel += "/"
+		}
+		if !domain.SharePathAllowed(singleFileScope, serviceRel) {
+			setGatewaySecurityHeaders(w)
+			http.Error(w, "该分享仅授权访问指定资源，无权访问当前路径", http.StatusForbidden)
+			return
+		}
+	}
+
+	match := &router.Match{
+		Service:       &virtSvc,
+		Prefix:        sharePrefix,
+		RemainingPath: rem,
+	}
+	if virtSvc.Scheme == domain.SchemeStatic {
+		s.serveStaticService(w, r, match)
 		return
 	}
 
-	secure := s.isSecure(r)
-	prefix := domain.ProxyPrefix + target.Path
-	w.Header().Add("Set-Cookie", s.auth.SetShareCookie(link.ID, target.ID, link.AllowWS, link.ExpiresAt, secure))
-	for _, c := range auth.SetRouteCookies(prefix, secure) {
-		w.Header().Add("Set-Cookie", c)
+	rCopy := r.Clone(r.Context())
+	rCopy.URL.Path = rem
+	rCopy.URL.RawPath = ""
+	if (rem == "" || rem == "/") && rCopy.URL.RawQuery == "" && defaultQuery != "" {
+		rCopy.URL.RawQuery = defaultQuery
 	}
-	dest := domain.BuildShareRedirectURL(prefix, link.TargetPath)
-	if r.URL.Query().Get("app") == "1" && link.TargetPath == "" {
-		dest = "/app/" + strings.Trim(target.Path, "/")
+	fc := proxy.ForwardContext{
+		Prefix:      sharePrefix,
+		Base:        proxy.BaseForPath(sharePrefix, rem),
+		ClientIP:    s.auth.ClientIP(r),
+		Proto:       s.forwardedProto(r),
+		Host:        s.forwardedHost(r),
+		Username:    "", // Never inject owner SSO headers for shares.
+		SSOHeader:   snap.Settings.SSOUserHeader,
+		SSOHMAC:     snap.Settings.SSOHMACSecret,
+		DropOrigin:  true,
+		ShareScope:  "share",
+		IsWebSocket: ws,
 	}
-	http.Redirect(w, r, dest, http.StatusFound)
+	s.proxy.Forward(w, rCopy, &virtSvc, fc)
 }
 
-// verifyShareCookie grants whole-service App Shell (/app/<slug>) access ONLY to
-// service-wide share links (never to single-page scoped shares, never to other services).
-func (s *Server) verifyShareCookie(r *http.Request, svc *domain.Service, isWS bool) bool {
-	allowed, _, scope := s.checkShareAccess(r, svc, "/", isWS)
-	return allowed && scope == "service"
+// handleShareRefererProxy serves root-relative sub-assets or API calls emitted by a legacy SPA
+// running inside /s/<key>/... (enabled by Referrer-Policy: same-origin).
+func (s *Server) handleShareRefererProxy(w http.ResponseWriter, r *http.Request, refererPath string) bool {
+	key, _, _ := parseShareURLPath(refererPath)
+	if key == "" {
+		return false
+	}
+	link, err := s.store.LookupShareByKey(key)
+	if err != nil || link == nil || link.IsExpired(time.Now().UTC()) {
+		return false
+	}
+	directLAN := s.isDirectLANRequest(r)
+	if link.EffectiveNetwork() == domain.ShareNetworkLAN && !directLAN {
+		http.Error(w, "该分享仅限内网 / 组网访问", http.StatusForbidden)
+		return true
+	}
+	// Passcode shares require path-scoped unlock cookie (which is only sent under /s/<key>/),
+	// so root-relative bypass is disallowed on passcode shares.
+	if link.HasPasscode {
+		return false
+	}
+	if link.MaxUses > 0 && link.IsExhausted() {
+		return false
+	}
+
+	snap := s.router.Snapshot()
+	virtSvc, singleFileScope, _, _, resolveErr := s.resolveShareTarget(snap, *link, directLAN)
+	if resolveErr != "" || virtSvc.Scheme == domain.SchemeStatic {
+		return false
+	}
+
+	ws := isWebSocketUpgrade(r)
+	capMode := link.EffectiveCapability()
+	if ws && (capMode != domain.ShareCapRealtime || !virtSvc.WebSocket) {
+		http.Error(w, "该分享未开启 WebSocket 权限", http.StatusForbidden)
+		return true
+	}
+	if !ws && capMode == domain.ShareCapReadOnly &&
+		r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		http.Error(w, "该分享为只读模式，禁止写操作", http.StatusMethodNotAllowed)
+		return true
+	}
+	if singleFileScope != "" && !domain.SharePathAllowed(singleFileScope, r.URL.Path) {
+		http.Error(w, "该分享仅授权访问指定资源", http.StatusForbidden)
+		return true
+	}
+
+	w.Header().Set("Referrer-Policy", "same-origin")
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+
+	// Clear BackendPath when forwarding a root-relative path as-is to the upstream root.
+	rootSvc := virtSvc
+	if link.EffectiveTargetType() == domain.ShareTargetService && link.TargetPath != "" {
+		if orig := snap.ByID[link.ServiceID]; orig != nil {
+			rootSvc = *orig
+		}
+	}
+	fc := proxy.ForwardContext{
+		Prefix:      domain.SharePrefix + "/" + key,
+		Base:        "",
+		ClientIP:    s.auth.ClientIP(r),
+		Proto:       s.forwardedProto(r),
+		Host:        s.forwardedHost(r),
+		Username:    "",
+		SSOHeader:   snap.Settings.SSOUserHeader,
+		SSOHMAC:     snap.Settings.SSOHMACSecret,
+		DropOrigin:  true,
+		ShareScope:  "share",
+		IsWebSocket: ws,
+	}
+	s.proxy.Forward(w, r, &rootSvc, fc)
+	return true
 }
 
-// checkShareAccess validates kw_share against svc and remainingPath.
-// Returns:
-//   - allowed:     true if the request is authorized by the share cookie
-//   - scopeDenied: true if the share cookie is valid for this service, but remainingPath is outside its target_path
-//   - shareScope:  "page" (when scoped to target_path), "service" (whole service), or ""
-func (s *Server) checkShareAccess(r *http.Request, svc *domain.Service, remainingPath string, isWS bool) (allowed bool, scopeDenied bool, shareScope string) {
-	if svc == nil {
-		return false, false, ""
+func (s *Server) resolveShareTarget(snap *router.Snapshot, link domain.ShareLink, directLAN bool) (virtSvc domain.Service, singleFileScope string, defaultQuery string, statusCode int, errMsg string) {
+	switch link.EffectiveTargetType() {
+	case domain.ShareTargetService:
+		orig, ok := snap.ByID[link.ServiceID]
+		if !ok || orig == nil {
+			return domain.Service{}, "", "", http.StatusNotFound, "not found"
+		}
+		if orig.EffectiveAccessMode() == domain.AccessLANOnly && !directLAN {
+			return domain.Service{}, "", "", http.StatusForbidden, "该服务为仅限内网模式，禁止通过公网访问"
+		}
+		cp := *orig
+		if link.TargetPath != "" {
+			tp := link.TargetPath
+			if qIdx := strings.IndexByte(tp, '?'); qIdx >= 0 {
+				defaultQuery = tp[qIdx+1:]
+				tp = tp[:qIdx]
+			}
+			if cp.Scheme == domain.SchemeStatic {
+				joined := filepath.Join(cp.BackendPath, filepath.FromSlash(strings.TrimPrefix(tp, "/")))
+				cp.BackendPath = joined
+			} else {
+				cp.BackendPath = combineBackendPaths(cp.BackendPath, tp)
+				if !strings.HasSuffix(tp, "/") {
+					singleFileScope = tp
+				}
+			}
+		}
+		return cp, singleFileScope, defaultQuery, http.StatusOK, ""
+
+	case domain.ShareTargetUpstream:
+		u, err := url.Parse(link.TargetURL)
+		if err != nil || u.Hostname() == "" {
+			return domain.Service{}, "", "", http.StatusNotFound, "invalid upstream target"
+		}
+		port := 80
+		if strings.EqualFold(u.Scheme, "https") {
+			port = 443
+		}
+		if ps := u.Port(); ps != "" {
+			var p int
+			_, _ = fmt.Sscanf(ps, "%d", &p)
+			if p > 0 {
+				port = p
+			}
+		}
+		bp := u.Path
+		if bp == "/" {
+			bp = ""
+		}
+		return domain.Service{
+			ID:          link.ID,
+			Name:        shareDisplayTitle(link),
+			Scheme:      strings.ToLower(u.Scheme),
+			Host:        u.Hostname(),
+			Port:        port,
+			BackendPath: bp,
+			WebSocket:   link.EffectiveCapability() == domain.ShareCapRealtime,
+		}, "", u.RawQuery, http.StatusOK, ""
+
+	case domain.ShareTargetStatic:
+		return domain.Service{
+			ID:          link.ID,
+			Name:        shareDisplayTitle(link),
+			Scheme:      domain.SchemeStatic,
+			BackendPath: link.TargetURL,
+		}, "", "", http.StatusOK, ""
+
+	default:
+		return domain.Service{}, "", "", http.StatusNotFound, "unknown share target"
 	}
-	sc := s.auth.ValidateShareCookie(r.Header.Get("Cookie"))
-	if !sc.Valid || sc.ServiceID != svc.ID {
-		return false, false, ""
+}
+
+func parseShareURLPath(urlPath string) (key string, hasSlash bool, rem string) {
+	rest := strings.TrimPrefix(urlPath, domain.SharePrefix+"/")
+	if rest == "" || rest == urlPath {
+		return "", false, ""
 	}
-	if isWS && !sc.AllowWS {
-		return false, false, ""
+	if idx := strings.IndexByte(rest, '/'); idx >= 0 {
+		key = rest[:idx]
+		rem = rest[idx:]
+		if rem == "" {
+			rem = "/"
+		}
+		return key, true, rem
 	}
-	active, targetPath, err := s.store.VerifyShare(sc.ShareID, svc.ID, isWS)
-	if err != nil || !active {
-		return false, false, ""
+	return rest, false, "/"
+}
+
+func combineBackendPaths(base, sub string) string {
+	base = strings.TrimSpace(base)
+	sub = strings.TrimSpace(sub)
+	if base == "" || base == "/" {
+		return sub
 	}
-	if targetPath == "" {
-		return true, false, "service"
+	if sub == "" || sub == "/" {
+		return base
 	}
-	if !domain.SharePathAllowed(targetPath, remainingPath) {
-		return false, true, "page"
+	trailing := strings.HasSuffix(sub, "/")
+	joined := pathpkg.Join(base, sub)
+	if trailing && joined != "/" && !strings.HasSuffix(joined, "/") {
+		joined += "/"
 	}
-	return true, false, "page"
+	return joined
+}
+
+func shareDisplayTitle(l domain.ShareLink) string {
+	if strings.TrimSpace(l.Name) != "" {
+		return l.Name
+	}
+	if l.Slug != "" {
+		return l.Slug
+	}
+	if l.ServiceID != "" {
+		return l.ServiceID
+	}
+	return "受保护的分享内容"
+}
+
+func generateSharePasscode(length int) (string, error) {
+	const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+	out := make([]byte, length)
+	max := big.NewInt(int64(len(alphabet)))
+	for i := range length {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", err
+		}
+		out[i] = alphabet[n.Int64()]
+	}
+	return string(out), nil
 }

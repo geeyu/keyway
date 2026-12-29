@@ -89,7 +89,7 @@ export function LogsView() {
       if (resultFilter) params.set('result', resultFilter);
       if (actionFilter) params.set('action', actionFilter);
       if (since) params.set('since', since);
-      return `/api/audit?${params.toString()}`;
+      return `/_/api/audit?${params.toString()}`;
     },
     [debouncedQ, resultFilter, actionFilter, since]
   );

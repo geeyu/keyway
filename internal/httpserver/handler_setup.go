@@ -15,7 +15,7 @@ import (
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	snap := s.router.Snapshot()
 	if snap.Owner != nil {
-		http.Redirect(w, r, "/login", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/login", http.StatusFound)
 		return
 	}
 
@@ -121,7 +121,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request, siteTit
 	owner, err := s.store.InitOwner(username, hash, secret)
 	if err != nil {
 		if err == domain.ErrAlreadySetup {
-			http.Redirect(w, r, "/login", http.StatusFound)
+			http.Redirect(w, r, domain.SystemPrefix+"/auth/login", http.StatusFound)
 			return
 		}
 		renderErr(http.StatusInternalServerError, "保存账号失败，请检查数据目录权限")
@@ -134,5 +134,5 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request, siteTit
 	secure := s.isSecure(r)
 	w.Header().Add("Set-Cookie", auth.ClearCookie(auth.SetupCookieName, secure))
 	s.issueTrackedSession(w, r, owner.SessionVersion)
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, domain.SystemPrefix+"/", http.StatusFound)
 }

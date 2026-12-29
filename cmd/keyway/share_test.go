@@ -39,8 +39,7 @@ func TestShareProbeAndTrailingSlashNormalization(t *testing.T) {
 
 	svc := domain.Service{Scheme: "http", Host: h, Port: p, Path: "/reports"}
 
-	// Directory missing trailing slash -> auto-normalized to "/my-report/"
-	gotPath, code, err := probeAndNormalizeShareTarget(svc, "/my-report")
+	gotPath, code, err := probeAndNormalizeServiceSubpath(svc, "/my-report")
 	if err != nil {
 		t.Fatalf("expected auto-normalization to succeed, got err=%v", err)
 	}
@@ -48,14 +47,12 @@ func TestShareProbeAndTrailingSlashNormalization(t *testing.T) {
 		t.Fatalf("got path=%q code=%d, want /my-report/ 200", gotPath, code)
 	}
 
-	// Single file stays without trailing slash
-	gotFile, codeFile, err := probeAndNormalizeShareTarget(svc, "/single.html")
+	gotFile, codeFile, err := probeAndNormalizeServiceSubpath(svc, "/single.html")
 	if err != nil || gotFile != "/single.html" || codeFile != http.StatusOK {
 		t.Fatalf("single file probe failed: path=%q code=%d err=%v", gotFile, codeFile, err)
 	}
 
-	// Non-existent path fails fast with 404
-	_, code404, err := probeAndNormalizeShareTarget(svc, "/missing.html")
+	_, code404, err := probeAndNormalizeServiceSubpath(svc, "/missing.html")
 	if err == nil || code404 != http.StatusNotFound {
 		t.Fatalf("expected 404 failure for missing target, got code=%d err=%v", code404, err)
 	}
@@ -88,7 +85,6 @@ func TestResolveServiceAndShareCheckNoConsumption(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// ResolveService accepts ID, bare slug, /slug, and /p/slug/
 	for _, ref := range []string{"report-hub", "reports", "/reports", "/p/reports/"} {
 		found, err := st.ResolveService(ref)
 		if err != nil || found == nil || found.ID != svc.ID {
@@ -96,12 +92,11 @@ func TestResolveServiceAndShareCheckNoConsumption(t *testing.T) {
 		}
 	}
 
-	// Single-use share: LookupShareLinkByToken & resolveShareRef must NOT consume max_uses=1
 	link, raw, err := st.CreateShareLinkWithPath(svc.ID, "Once", "/demo/", false, 1, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ref := range []string{link.ID, raw, "https://gateway.example.com/s/" + raw, "/s/" + raw + "?foo=1"} {
+	for _, ref := range []string{link.ID, raw, "https://gateway.example.com/s/" + raw + "/", "/s/" + raw + "/?foo=1"} {
 		got, err := resolveShareRef(st, ref)
 		if err != nil || got == nil || got.ID != link.ID {
 			t.Fatalf("resolveShareRef(%q) failed: %+v err=%v", ref, got, err)
@@ -111,8 +106,7 @@ func TestResolveServiceAndShareCheckNoConsumption(t *testing.T) {
 		}
 	}
 
-	// Verify runShareCheck CLI succeeds against both share ID and share URL
-	if err := runShareCheck([]string{"--data-dir", dataDir, "https://gateway.example.com/s/" + raw}); err != nil {
+	if err := runShareCheck([]string{"--data-dir", dataDir, "https://gateway.example.com/s/" + raw + "/"}); err != nil {
 		t.Fatalf("runShareCheck failed: %v", err)
 	}
 	after, _ := st.GetShareLink(link.ID)
@@ -127,12 +121,10 @@ func TestShouldRunLocallyOnGatewayHost(t *testing.T) {
 	t.Setenv("KEYWAY_SSH_HOST", "")
 	t.Setenv("KEYWAY_DATA_DIR", tmp)
 
-	// No keyway.db yet -> false
 	if shouldRunLocallyOnGatewayHost() {
 		t.Fatalf("expected false when keyway.db does not exist")
 	}
 
-	// Open SQLite so keyway.db exists -> true
 	st, err := storage.Open(tmp)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +134,6 @@ func TestShouldRunLocallyOnGatewayHost(t *testing.T) {
 		t.Fatalf("expected true when local keyway.db exists and no remote.json / KEYWAY_SSH_HOST")
 	}
 
-	// Explicit KEYWAY_SSH_HOST overrides local fallback -> false
 	t.Setenv("KEYWAY_SSH_HOST", "other-host")
 	if shouldRunLocallyOnGatewayHost() {
 		t.Fatalf("expected false when KEYWAY_SSH_HOST is explicitly set")
@@ -152,7 +143,7 @@ func TestShouldRunLocallyOnGatewayHost(t *testing.T) {
 	}
 }
 
-func TestUnifiedShareFileURLCleanAndVerify(t *testing.T) {
+func TestDecoupledShareCLIFlows(t *testing.T) {
 	dataDir := t.TempDir()
 	st, err := storage.Open(dataDir)
 	if err != nil {
@@ -160,12 +151,12 @@ func TestUnifiedShareFileURLCleanAndVerify(t *testing.T) {
 	}
 	_ = st.Close()
 
-	// 1. Native static file share (no external server!)
+	// 1. Native static file share (permanent + custom slug) — MUST NOT create any Service!
 	tmpFile := filepath.Join(t.TempDir(), "demo-report.html")
 	if err := writeTestFile(tmpFile, "<h1>Demo</h1>"); err != nil {
 		t.Fatal(err)
 	}
-	if err := runShareCmd([]string{"--data-dir", dataDir, "--no-verify", "--ttl", "1h", "--slug", "demo-doc", tmpFile}); err != nil {
+	if err := runShareCmd([]string{"--data-dir", dataDir, "--no-verify", "--permanent", "--slug", "demo-doc", tmpFile}); err != nil {
 		t.Fatalf("smart share file failed: %v", err)
 	}
 
@@ -175,26 +166,29 @@ func TestUnifiedShareFileURLCleanAndVerify(t *testing.T) {
 	}
 	defer st2.Close()
 
-	svc, err := st2.ResolveService("demo-doc")
-	if err != nil || svc == nil || svc.Scheme != domain.SchemeStatic || svc.BackendPath != tmpFile {
-		t.Fatalf("expected static service pointing to %s, got %+v err=%v", tmpFile, svc, err)
+	if svcs, _ := st2.ListServices(); len(svcs) != 0 {
+		t.Fatalf("expected 0 services created by standalone file share, got %d", len(svcs))
+	}
+	shFile, err := st2.LookupShareByKey("demo-doc")
+	if err != nil || shFile == nil || shFile.TargetType != domain.ShareTargetStatic || shFile.TargetURL != tmpFile || !shFile.IsPermanent() {
+		t.Fatalf("unexpected static share: %+v err=%v", shFile, err)
 	}
 
-	// 2. Internal URL -> auto-creates route with --public
+	// 2. Internal URL direct proxy share with --passcode and --lan
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("internal-app-ok"))
 	}))
 	defer ts.Close()
-	if err := runShareCmd([]string{"--data-dir", dataDir, "--no-verify", "--public", "--slug", "pub-demo", ts.URL + "/page"}); err != nil {
-		t.Fatalf("smart share internal URL --public failed: %v", err)
+	if err := runShareCmd([]string{"--data-dir", dataDir, "--no-verify", "--lan", "--passcode", "4321", "--ttl", "7d", "--slug", "lan-app", ts.URL + "/page"}); err != nil {
+		t.Fatalf("smart share internal URL failed: %v", err)
 	}
-	pubSvc, err := st2.ResolveService("pub-demo")
-	if err != nil || pubSvc == nil || pubSvc.EffectiveAccessMode() != domain.AccessPublic || pubSvc.BackendPath != "/page" {
-		t.Fatalf("expected narrow public service on /page, got %+v err=%v", pubSvc, err)
+	shURL, err := st2.LookupShareByKey("lan-app")
+	if err != nil || shURL == nil || shURL.TargetType != domain.ShareTargetUpstream || shURL.Network != domain.ShareNetworkLAN || !shURL.HasPasscode || shURL.Gate != domain.ShareGatePasscode {
+		t.Fatalf("unexpected upstream share: %+v err=%v", shURL, err)
 	}
 
-	// 3. Native Go verifyPublicHTTP checks 200 and rejects 403/404
+	// 3. Native Go verifyShareHTTP checks 200 + sub-assets and rejects 403
 	verifySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/ok/":
@@ -204,28 +198,37 @@ func TestUnifiedShareFileURLCleanAndVerify(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte("asset"))
 		default:
-			http.Error(w, "当前临时分享会话无权访问此路径", http.StatusForbidden)
+			http.Error(w, "forbidden", http.StatusForbidden)
 		}
 	}))
 	defer verifySrv.Close()
-	if err := verifyPublicHTTP(verifySrv.URL+"/ok/", []string{"sub/a.txt"}); err != nil {
-		t.Fatalf("verifyPublicHTTP positive failed: %v", err)
+	if err := verifyShareHTTP(verifySrv.URL+"/ok/", "", []string{"sub/a.txt"}); err != nil {
+		t.Fatalf("verifyShareHTTP positive failed: %v", err)
 	}
-	if err := verifyPublicHTTP(verifySrv.URL+"/blocked/", nil); err == nil {
-		t.Fatalf("verifyPublicHTTP must fail on 403")
+	if err := verifyShareHTTP(verifySrv.URL+"/blocked/", "", nil); err == nil {
+		t.Fatalf("verifyShareHTTP must fail on 403")
 	}
 
-	// 4. PruneShareLinks cleans exhausted shares
-	link, raw, err := st2.CreateShareLinkWithPath(svc.ID, "Exhaust", "", false, 1, time.Hour)
+	// 4. PruneShareLinks cleans exhausted shares while keeping permanent shares intact!
+	link, _, err := st2.CreateShare(domain.CreateShareInput{
+		Name:       "Exhaust",
+		TargetType: domain.ShareTargetStatic,
+		TargetURL:  tmpFile,
+		MaxUses:    1,
+		TTL:        time.Hour,
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st2.RedeemShareLink(raw); err != nil {
-		t.Fatal(err)
+	if ok, err := st2.ConsumeShareUse(link.ID); err != nil || !ok {
+		t.Fatalf("ConsumeShareUse failed: %v %v", ok, err)
 	}
 	pruned, err := st2.PruneShareLinks()
-	if err != nil || pruned < 1 {
-		t.Fatalf("expected >=1 pruned share, got %d err=%v (id=%s)", pruned, err, link.ID)
+	if err != nil || pruned != 1 {
+		t.Fatalf("expected 1 pruned share, got %d err=%v", pruned, err)
+	}
+	if stillThere, _ := st2.LookupShareByKey("demo-doc"); stillThere == nil {
+		t.Fatal("PruneShareLinks must NOT delete permanent shares")
 	}
 }
 

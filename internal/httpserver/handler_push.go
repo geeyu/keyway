@@ -70,7 +70,7 @@ func (s *Server) handleAPIPushSubscribe(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleAPIPushSubscriptionByID(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/push/subscriptions/")
+	id := strings.TrimPrefix(r.URL.Path, domain.SystemPrefix+"/api/push/subscriptions/")
 	if id == "" || strings.Contains(id, "/") {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 		return
@@ -100,7 +100,7 @@ func (s *Server) handleAPIPushTest(w http.ResponseWriter, r *http.Request) {
 	res, err := s.push.SendAll(r.Context(), domain.PushPayload{
 		Title: title + " · 通知已就绪",
 		Body:  "系统推送通道工作正常，点此即可直接回到控制台。",
-		URL:   "/",
+		URL:   domain.SystemPrefix + "/",
 		Tag:   "keyway-test",
 	})
 	if err != nil {

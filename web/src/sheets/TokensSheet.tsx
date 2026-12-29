@@ -31,7 +31,7 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api<{ tokens?: AccessToken[] }>('/api/tokens');
+      const data = await api<{ tokens?: AccessToken[] }>('/_/api/tokens');
       setItems(data.tokens || []);
     } catch (err: any) {
       toast.error(`加载令牌失败：${err.message}`);
@@ -57,7 +57,7 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
     }
     setSubmitting(true);
     try {
-      const data = await api<{ token: AccessToken; raw_token: string }>('/api/tokens', {
+      const data = await api<{ token: AccessToken; raw_token: string }>('/_/api/tokens', {
         method: 'POST',
         body: {
           name: name.trim(),
@@ -87,7 +87,7 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
     });
     if (!ok) return;
     try {
-      await api(`/api/tokens/${encodeURIComponent(tok.id)}`, { method: 'DELETE' });
+      await api(`/_/api/tokens/${encodeURIComponent(tok.id)}`, { method: 'DELETE' });
       toast.success(`已吊销 ${tok.name}`);
       await load();
     } catch (err: any) {

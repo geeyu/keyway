@@ -16,7 +16,7 @@ export function PasskeysSheet({ open, onOpenChange }: { open: boolean; onOpenCha
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api<{ passkeys?: PasskeyItem[] }>('/api/passkeys');
+      const data = await api<{ passkeys?: PasskeyItem[] }>('/_/api/passkeys');
       setItems(data.passkeys || []);
     } catch (err: any) {
       toast.error(`加载 Passkey 失败：${err.message}`);
@@ -38,7 +38,7 @@ export function PasskeysSheet({ open, onOpenChange }: { open: boolean; onOpenCha
     if (unsupported) return;
     setEnrolling(true);
     try {
-      const begin = await api<{ ceremony_id: string; options: { publicKey: any } }>('/api/passkeys/begin', {
+      const begin = await api<{ ceremony_id: string; options: { publicKey: any } }>('/_/api/passkeys/begin', {
         method: 'POST'
       });
       const pk = begin.options.publicKey;
@@ -55,7 +55,7 @@ export function PasskeysSheet({ open, onOpenChange }: { open: boolean; onOpenCha
         clientDataJSON: bufToB64url(att.clientDataJSON)
       };
       if (typeof att.getTransports === 'function') resp.transports = att.getTransports();
-      await api('/api/passkeys/finish', {
+      await api('/_/api/passkeys/finish', {
         method: 'POST',
         body: {
           name: name.trim(),
@@ -83,7 +83,7 @@ export function PasskeysSheet({ open, onOpenChange }: { open: boolean; onOpenCha
     });
     if (!ok) return;
     try {
-      await api(`/api/passkeys/${encodeURIComponent(pk.id)}`, { method: 'DELETE' });
+      await api(`/_/api/passkeys/${encodeURIComponent(pk.id)}`, { method: 'DELETE' });
       toast.success(`已移除 ${pk.name}`);
       await load();
     } catch (err: any) {

@@ -39,7 +39,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
         subscriptions?: PushSubscriptionItem[];
         health_alerts?: boolean;
         login_alerts?: boolean;
-      }>('/api/push/config');
+      }>('/_/api/push/config');
       const ep = curSub?.endpoint || '';
       const list = cfg.subscriptions || [];
       setVapidKey(cfg.vapid_public_key || '');
@@ -85,7 +85,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
         });
       }
       const raw = sub.toJSON();
-      await api('/api/push/subscribe', {
+      await api('/_/api/push/subscribe', {
         method: 'POST',
         body: { endpoint: raw.endpoint, keys: raw.keys || {} }
       });
@@ -107,7 +107,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
         const sub = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
         if (sub) await sub.unsubscribe().catch(() => {});
       }
-      await api(`/api/push/subscriptions/${encodeURIComponent(currentRecord.id)}`, { method: 'DELETE' });
+      await api(`/_/api/push/subscriptions/${encodeURIComponent(currentRecord.id)}`, { method: 'DELETE' });
       toast.success('已关闭本机系统推送');
       await loadConfig();
     } catch (err: any) {
@@ -120,7 +120,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
   const handleTest = async () => {
     setBusy(true);
     try {
-      const res = await api<{ result?: { sent: number; pruned: number } }>('/api/push/test', { method: 'POST' });
+      const res = await api<{ result?: { sent: number; pruned: number } }>('/_/api/push/test', { method: 'POST' });
       const r = res.result || { sent: 0, pruned: 0 };
       if (r.sent > 0) toast.success(`测试推送已送达 ${r.sent} 台设备`);
       else if (r.pruned > 0) toast.error(`清理了 ${r.pruned} 个失效订阅，请重新开启`);
@@ -142,7 +142,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
     });
     if (!ok) return;
     try {
-      await api(`/api/push/subscriptions/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+      await api(`/_/api/push/subscriptions/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
       toast.success('已移除推送设备');
       await loadConfig();
     } catch (err: any) {
@@ -154,7 +154,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
     if (field === 'push_health_alerts') setHealthAlerts(next);
     else setLoginAlerts(next);
     try {
-      await api('/api/settings', { method: 'PUT', body: { [field]: next } });
+      await api('/_/api/settings', { method: 'PUT', body: { [field]: next } });
       updateSettingsLocal({ ...settings, [field]: next });
       toast.success(next ? '已开启告警推送' : '已关闭告警推送');
     } catch (err: any) {

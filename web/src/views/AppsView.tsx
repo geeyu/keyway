@@ -862,7 +862,7 @@ function EmptyHero({ onOpenEditor }: { onOpenEditor: (preset?: Partial<Service>)
   const [ports, setPorts] = useState<ListeningPort[]>([]);
 
   useEffect(() => {
-    api<{ ports?: ListeningPort[] }>('/api/system/ports')
+    api<{ ports?: ListeningPort[] }>('/_/api/system/ports')
       .then((res) => setPorts((res.ports || []).filter((p) => !p.registered).slice(0, 6)))
       .catch(() => setPorts([]));
   }, []);

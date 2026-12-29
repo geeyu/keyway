@@ -184,18 +184,132 @@ type Passkey struct {
 	LastUsedAt     *time.Time `json:"last_used_at,omitempty"`
 }
 
-// ShareLink is a short-lived, single-service (or single-page) temporary share link redeemed at /s/<raw>.
+// ShareNetwork controls which network origins can reach a Share (/s/<key>/).
+type ShareNetwork string
+
+const (
+	// ShareNetworkPublic allows access from both public domain and LAN/mesh origins.
+	ShareNetworkPublic ShareNetwork = "public"
+	// ShareNetworkLAN allows direct LAN/mesh access only; public edge strictly returns 403.
+	ShareNetworkLAN ShareNetwork = "lan"
+)
+
+// ShareGate describes how visitors unlock a Share (/s/<key>/).
+type ShareGate string
+
+const (
+	// ShareGateOpen uses a custom readable slug (/s/<slug>/) with no passcode.
+	ShareGateOpen ShareGate = "open"
+	// ShareGateSecret uses a high-entropy capability key (/s/kws_<hex>/) with no passcode.
+	ShareGateSecret ShareGate = "secret"
+	// ShareGatePasscode requires a bcrypt-verified passcode before proxying (works with slug or secret key).
+	ShareGatePasscode ShareGate = "passcode"
+)
+
+// ShareCapability controls allowed HTTP methods and WebSocket upgrades on a Share.
+type ShareCapability string
+
+const (
+	// ShareCapReadOnly allows GET, HEAD, and OPTIONS only (blocks writes and WebSockets).
+	ShareCapReadOnly ShareCapability = "readonly"
+	// ShareCapInteractive allows all HTTP methods (including POST/PUT/PATCH/DELETE), blocks WebSockets.
+	ShareCapInteractive ShareCapability = "interactive"
+	// ShareCapRealtime allows all HTTP methods and WebSocket upgrades.
+	ShareCapRealtime ShareCapability = "realtime"
+)
+
+// ShareTargetType identifies what upstream resource a standalone Share proxies or serves.
+type ShareTargetType string
+
+const (
+	// ShareTargetService proxies an existing registered Service (optionally narrowed to TargetPath).
+	ShareTargetService ShareTargetType = "service"
+	// ShareTargetUpstream proxies any validated internal HTTP/HTTPS URL directly without creating a Service.
+	ShareTargetUpstream ShareTargetType = "upstream"
+	// ShareTargetStatic natively serves a local file or directory directly from Keyway without creating a Service.
+	ShareTargetStatic ShareTargetType = "static"
+)
+
+// ShareLink is a first-class, decoupled external publication mounted natively at /s/<key>/.
+// It supports polymorphic targets (Service, raw upstream URL, or local static file/dir),
+// network boundary (public vs lan), access gate (open/secret/passcode), flexible lifecycle
+// (permanent or custom TTL, optional max_uses), and capability enforcement (readonly/interactive/realtime).
 type ShareLink struct {
-	ID         string    `json:"id"`
-	ServiceID  string    `json:"service_id"`
-	Name       string    `json:"name"`
-	TargetPath string    `json:"target_path,omitempty"` // "" = entire service; e.g. "/20261217-lecture-studio/" or "/report.html"
-	TokenHash  string    `json:"-"`
-	AllowWS    bool      `json:"allow_ws"`
-	MaxUses    int       `json:"max_uses"` // 0 = unlimited until ExpiresAt
-	UsedCount  int       `json:"used_count"`
-	ExpiresAt  time.Time `json:"expires_at"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Slug         string          `json:"slug,omitempty"`
+	TargetType   ShareTargetType `json:"target_type"`
+	ServiceID    string          `json:"service_id,omitempty"`
+	TargetPath   string          `json:"target_path,omitempty"`
+	TargetURL    string          `json:"target_url,omitempty"`
+	Network      ShareNetwork    `json:"network"`
+	Gate         ShareGate       `json:"gate"`
+	Capability   ShareCapability `json:"capability"`
+	HasPasscode  bool            `json:"has_passcode"`
+	TokenHash    string          `json:"-"`
+	PasscodeHash string          `json:"-"`
+	AllowWS      bool            `json:"allow_ws"`
+	MaxUses      int             `json:"max_uses"`
+	UsedCount    int             `json:"used_count"`
+	ExpiresAt    *time.Time      `json:"expires_at,omitempty"`
+	CreatedAt    time.Time       `json:"created_at"`
+}
+
+// CreateShareInput carries validated fields for creating a decoupled ShareLink.
+type CreateShareInput struct {
+	Name       string
+	Slug       string
+	TargetType ShareTargetType
+	ServiceID  string
+	TargetPath string
+	TargetURL  string
+	Network    ShareNetwork
+	Capability ShareCapability
+	Passcode   string
+	MaxUses    int
+	TTL        time.Duration // 0 = permanent (never expires)
+}
+
+// IsPermanent reports whether the share has no expiration timestamp.
+func (l ShareLink) IsPermanent() bool { return l.ExpiresAt == nil }
+
+// IsExpired reports whether the share is expired at time now.
+func (l ShareLink) IsExpired(now time.Time) bool {
+	return l.ExpiresAt != nil && !now.Before(*l.ExpiresAt)
+}
+
+// IsExhausted reports whether the share has reached its configured max_uses cap.
+func (l ShareLink) IsExhausted() bool {
+	return l.MaxUses > 0 && l.UsedCount >= l.MaxUses
+}
+
+// EffectiveNetwork returns the normalized ShareNetwork (defaulting to public).
+func (l ShareLink) EffectiveNetwork() ShareNetwork {
+	if l.Network == ShareNetworkLAN {
+		return ShareNetworkLAN
+	}
+	return ShareNetworkPublic
+}
+
+// EffectiveCapability returns the normalized ShareCapability (defaulting to readonly).
+func (l ShareLink) EffectiveCapability() ShareCapability {
+	switch l.Capability {
+	case ShareCapReadOnly, ShareCapInteractive, ShareCapRealtime:
+		return l.Capability
+	}
+	if l.AllowWS {
+		return ShareCapRealtime
+	}
+	return ShareCapReadOnly
+}
+
+// EffectiveTargetType returns the normalized ShareTargetType (defaulting to service).
+func (l ShareLink) EffectiveTargetType() ShareTargetType {
+	switch l.TargetType {
+	case ShareTargetService, ShareTargetUpstream, ShareTargetStatic:
+		return l.TargetType
+	}
+	return ShareTargetService
 }
 
 // ConnectivityResult reports a live on-demand backend connectivity check.

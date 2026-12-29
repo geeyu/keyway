@@ -19,12 +19,13 @@ import (
 )
 
 const (
-	SessionCookieName = "kw_session"
-	PendingCookieName = "kw_pending"
-	SetupCookieName   = "kw_setup"
-	ShareCookieName   = "kw_share"
-	RouteCookieName   = "kw_route"
-	RouteCookiePrefix = "kw_route_"
+	SessionCookieName     = "kw_session"
+	PendingCookieName     = "kw_pending"
+	SetupCookieName       = "kw_setup"
+	ShareUnlockCookieName = "kw_su"
+	ShareVisitCookieName  = "kw_sv"
+	RouteCookieName       = "kw_route"
+	RouteCookiePrefix     = "kw_route_"
 
 	Purpose2FAVerify  = "2fa_verify"
 	Purpose2FAEnroll  = "2fa_enroll"
@@ -40,15 +41,6 @@ type SessionResult struct {
 	SessionVersion int64
 	SessionID      string // non-empty for v2 SQLite-tracked device sessions
 	ExpiresAt      int64
-}
-
-// ShareCookieResult is the validated outcome of a temporary single-service share cookie.
-type ShareCookieResult struct {
-	Valid     bool
-	ShareID   string
-	ServiceID string
-	AllowWS   bool
-	ExpiresAt int64
 }
 
 // Authenticator encapsulates all instance-scoped authentication state
@@ -233,50 +225,100 @@ func (a *Authenticator) ValidateSession(cookieHeader string, expectedVersion int
 	}
 }
 
-// SetShareCookie mints a short-lived HttpOnly cookie strictly scoped to a single shared service.
-func (a *Authenticator) SetShareCookie(shareID, serviceID string, allowWS bool, expiresAt time.Time, secure bool) string {
-	wsFlag := "0"
-	if allowWS {
-		wsFlag = "1"
+// SetShareUnlockCookie mints a path-scoped HttpOnly cookie proving the visitor
+// unlocked a passcode-protected share at /s/<key>/. Strictly scoped to cookiePath
+// (e.g. "/s/<key>/") so multiple open share tabs never collide or leak across paths.
+func (a *Authenticator) SetShareUnlockCookie(shareID, keyHash, cookiePath string, expiresAt *time.Time, secure bool) string {
+	ttl := 24 * 3600
+	if expiresAt != nil {
+		if rem := int(time.Until(*expiresAt).Seconds()); rem < ttl {
+			ttl = rem
+		}
 	}
-	exp := expiresAt.Unix()
-	ttl := int(time.Until(expiresAt).Seconds())
-	if ttl < 1 {
-		ttl = 1
+	if ttl < 60 {
+		ttl = 60
 	}
-	payload := fmt.Sprintf("share|%s|%s|%s|%d", shareID, serviceID, wsFlag, exp)
-	return buildCookie(ShareCookieName, encodeToken(payload, a.sign(payload)), ttl, secure)
+	exp := time.Now().Unix() + int64(ttl)
+	kh := keyHash
+	if len(kh) > 16 {
+		kh = kh[:16]
+	}
+	payload := fmt.Sprintf("su|%s|%s|%d", shareID, kh, exp)
+	return buildScopedCookie(ShareUnlockCookieName, encodeToken(payload, a.sign(payload)), cookiePath, ttl, secure)
 }
 
-// ValidateShareCookie cryptographically verifies kw_share and extracts its single-service scope.
-func (a *Authenticator) ValidateShareCookie(cookieHeader string) ShareCookieResult {
-	rawTok := CookieValue(cookieHeader, ShareCookieName)
+// ValidateShareUnlockCookie cryptographically verifies kw_su against shareID and keyHash.
+func (a *Authenticator) ValidateShareUnlockCookie(cookieHeader, shareID, keyHash string) bool {
+	if shareID == "" || keyHash == "" {
+		return false
+	}
+	rawTok := CookieValue(cookieHeader, ShareUnlockCookieName)
 	if rawTok == "" {
-		return ShareCookieResult{}
+		return false
 	}
 	decoded, err := decodeToken(rawTok)
 	if err != nil {
-		return ShareCookieResult{}
+		return false
 	}
 	parts := strings.Split(decoded, "|")
-	if len(parts) != 6 || parts[0] != "share" || parts[1] == "" || parts[2] == "" {
-		return ShareCookieResult{}
+	if len(parts) != 5 || parts[0] != "su" || parts[1] != shareID {
+		return false
 	}
-	exp, err := strconv.ParseInt(parts[4], 10, 64)
+	kh := keyHash
+	if len(kh) > 16 {
+		kh = kh[:16]
+	}
+	if subtle.ConstantTimeCompare([]byte(parts[2]), []byte(kh)) != 1 {
+		return false
+	}
+	exp, err := strconv.ParseInt(parts[3], 10, 64)
 	if err != nil || time.Now().Unix() > exp {
-		return ShareCookieResult{}
+		return false
 	}
-	payload := fmt.Sprintf("share|%s|%s|%s|%d", parts[1], parts[2], parts[3], exp)
-	if subtle.ConstantTimeCompare([]byte(parts[5]), []byte(a.sign(payload))) != 1 {
-		return ShareCookieResult{}
+	payload := fmt.Sprintf("su|%s|%s|%d", parts[1], parts[2], exp)
+	return subtle.ConstantTimeCompare([]byte(parts[4]), []byte(a.sign(payload))) == 1
+}
+
+// SetShareVisitCookie mints a path-scoped HttpOnly cookie marking that this browser
+// already consumed one visit slot on /s/<key>/ (prevents sub-assets from double-counting max_uses).
+func (a *Authenticator) SetShareVisitCookie(shareID, cookiePath string, expiresAt *time.Time, secure bool) string {
+	ttl := 24 * 3600
+	if expiresAt != nil {
+		if rem := int(time.Until(*expiresAt).Seconds()); rem < ttl {
+			ttl = rem
+		}
 	}
-	return ShareCookieResult{
-		Valid:     true,
-		ShareID:   parts[1],
-		ServiceID: parts[2],
-		AllowWS:   parts[3] == "1",
-		ExpiresAt: exp,
+	if ttl < 60 {
+		ttl = 60
 	}
+	exp := time.Now().Unix() + int64(ttl)
+	payload := fmt.Sprintf("sv|%s|%d", shareID, exp)
+	return buildScopedCookie(ShareVisitCookieName, encodeToken(payload, a.sign(payload)), cookiePath, ttl, secure)
+}
+
+// ValidateShareVisitCookie cryptographically verifies kw_sv against shareID.
+func (a *Authenticator) ValidateShareVisitCookie(cookieHeader, shareID string) bool {
+	if shareID == "" {
+		return false
+	}
+	rawTok := CookieValue(cookieHeader, ShareVisitCookieName)
+	if rawTok == "" {
+		return false
+	}
+	decoded, err := decodeToken(rawTok)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(decoded, "|")
+	if len(parts) != 4 || parts[0] != "sv" || parts[1] != shareID {
+		return false
+	}
+	exp, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil || time.Now().Unix() > exp {
+		return false
+	}
+	payload := fmt.Sprintf("sv|%s|%d", parts[1], exp)
+	return subtle.ConstantTimeCompare([]byte(parts[3]), []byte(a.sign(payload))) == 1
 }
 
 // ParseDeviceLabel extracts a concise human-readable OS + browser label from User-Agent.
@@ -406,9 +448,16 @@ func ClearCookie(name string, secure bool) string {
 }
 
 func buildCookie(name, value string, maxAgeSec int, secure bool) string {
+	return buildScopedCookie(name, value, "/", maxAgeSec, secure)
+}
+
+func buildScopedCookie(name, value, cookiePath string, maxAgeSec int, secure bool) string {
+	if cookiePath == "" {
+		cookiePath = "/"
+	}
 	expires := time.Now().Add(time.Duration(maxAgeSec) * time.Second).UTC().Format(http.TimeFormat)
-	s := fmt.Sprintf("%s=%s; HttpOnly; Path=/; SameSite=Lax; Max-Age=%d; Expires=%s",
-		name, value, maxAgeSec, expires)
+	s := fmt.Sprintf("%s=%s; HttpOnly; Path=%s; SameSite=Lax; Max-Age=%d; Expires=%s",
+		name, value, cookiePath, maxAgeSec, expires)
 	if secure {
 		s += "; Secure"
 	}
@@ -526,7 +575,9 @@ func StripGatewayCookies(cookieHeader string) string {
 		if name == SessionCookieName ||
 			name == PendingCookieName ||
 			name == SetupCookieName ||
-			name == ShareCookieName ||
+			name == ShareUnlockCookieName ||
+			name == ShareVisitCookieName ||
+			name == "kw_share" ||
 			name == RouteCookieName ||
 			strings.HasPrefix(name, RouteCookiePrefix) {
 			continue

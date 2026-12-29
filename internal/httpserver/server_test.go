@@ -62,12 +62,12 @@ func loginSessionCookie(t *testing.T, srv *Server, totpSecret string) string {
 
 	// Step 1: password
 	form := url.Values{"username": {"geeyu"}, "password": {"password123"}}
-	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/_/auth/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", "http://example.com")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusFound || !strings.HasPrefix(rr.Header().Get("Location"), "/login/2fa") {
+	if rr.Code != http.StatusFound || !strings.HasPrefix(rr.Header().Get("Location"), "/_/auth/2fa") {
 		t.Fatalf("login step 1 = %d loc=%q", rr.Code, rr.Header().Get("Location"))
 	}
 	pendCookie := cookieHeaderFrom(rr.Result())
@@ -78,13 +78,13 @@ func loginSessionCookie(t *testing.T, srv *Server, totpSecret string) string {
 		t.Fatal(err)
 	}
 	form2 := url.Values{"code": {code}}
-	req2 := httptest.NewRequest(http.MethodPost, "/login/2fa", strings.NewReader(form2.Encode()))
+	req2 := httptest.NewRequest(http.MethodPost, "/_/auth/2fa", strings.NewReader(form2.Encode()))
 	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req2.Header.Set("Cookie", pendCookie)
 	req2.Header.Set("Origin", "http://example.com")
 	rr2 := httptest.NewRecorder()
 	h.ServeHTTP(rr2, req2)
-	if rr2.Code != http.StatusFound || rr2.Header().Get("Location") != "/" {
+	if rr2.Code != http.StatusFound || rr2.Header().Get("Location") != "/_/" {
 		t.Fatalf("login step 2 = %d loc=%q body=%s", rr2.Code, rr2.Header().Get("Location"), rr2.Body.String())
 	}
 	sess := cookieHeaderFrom(rr2.Result())
@@ -101,20 +101,20 @@ func TestFirstRunSetupAndLockout(t *testing.T) {
 	// Uninitialized "/" redirects to /setup.
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rr.Code != http.StatusFound || rr.Header().Get("Location") != "/setup" {
+	if rr.Code != http.StatusFound || rr.Header().Get("Location") != "/_/auth/setup" {
 		t.Fatalf("uninitialized / = %d loc=%q", rr.Code, rr.Header().Get("Location"))
 	}
 
 	// GET /setup issues kw_setup cookie and renders secret.
 	rrSetup := httptest.NewRecorder()
-	h.ServeHTTP(rrSetup, httptest.NewRequest(http.MethodGet, "/setup", nil))
+	h.ServeHTTP(rrSetup, httptest.NewRequest(http.MethodGet, "/_/auth/setup", nil))
 	if rrSetup.Code != http.StatusOK {
 		t.Fatalf("GET /setup = %d", rrSetup.Code)
 	}
 	setupCookie := cookieHeaderFrom(rrSetup.Result())
 
 	// GET /2fa/qr MUST succeed with setup cookie during first-run setup!
-	reqQR := httptest.NewRequest(http.MethodGet, "/2fa/qr", nil)
+	reqQR := httptest.NewRequest(http.MethodGet, "/_/auth/2fa/qr", nil)
 	reqQR.Header.Set("Cookie", setupCookie)
 	rrQR := httptest.NewRecorder()
 	h.ServeHTTP(rrQR, reqQR)
@@ -136,14 +136,14 @@ func TestFirstRunSetupAndLockout(t *testing.T) {
 		"confirm_password": {"strongpass123"},
 		"code":             {code},
 	}
-	reqPost := httptest.NewRequest(http.MethodPost, "/setup", strings.NewReader(form.Encode()))
+	reqPost := httptest.NewRequest(http.MethodPost, "/_/auth/setup", strings.NewReader(form.Encode()))
 	reqPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqPost.Header.Set("Cookie", setupCookie)
 	reqPost.Header.Set("Origin", "http://example.com")
 	rrPost := httptest.NewRecorder()
 	h.ServeHTTP(rrPost, reqPost)
-	if rrPost.Code != http.StatusFound || rrPost.Header().Get("Location") != "/" {
-		t.Fatalf("POST /setup = %d loc=%q", rrPost.Code, rrPost.Header().Get("Location"))
+	if rrPost.Code != http.StatusFound || rrPost.Header().Get("Location") != "/_/" {
+		t.Fatalf("POST /_/auth/setup = %d loc=%q", rrPost.Code, rrPost.Header().Get("Location"))
 	}
 	if !strings.Contains(cookieHeaderFrom(rrPost.Result()), auth.SessionCookieName+"=") {
 		t.Fatal("setup did not issue session cookie")
@@ -151,8 +151,8 @@ func TestFirstRunSetupAndLockout(t *testing.T) {
 
 	// After init, /setup must redirect to /login and refuse re-setup.
 	rrAgain := httptest.NewRecorder()
-	h.ServeHTTP(rrAgain, httptest.NewRequest(http.MethodGet, "/setup", nil))
-	if rrAgain.Code != http.StatusFound || rrAgain.Header().Get("Location") != "/login" {
+	h.ServeHTTP(rrAgain, httptest.NewRequest(http.MethodGet, "/_/auth/setup", nil))
+	if rrAgain.Code != http.StatusFound || rrAgain.Header().Get("Location") != "/_/auth/login" {
 		t.Fatalf("post-init /setup = %d loc=%q", rrAgain.Code, rrAgain.Header().Get("Location"))
 	}
 
@@ -170,7 +170,7 @@ func TestCannotBypassEnrolled2FAViaSetupEndpoint(t *testing.T) {
 
 	// Step 1: attacker knows password and receives kw_pending (Purpose2FAVerify).
 	form := url.Values{"username": {"geeyu"}, "password": {"password123"}}
-	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/_/auth/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", "http://example.com")
 	rr := httptest.NewRecorder()
@@ -178,16 +178,16 @@ func TestCannotBypassEnrolled2FAViaSetupEndpoint(t *testing.T) {
 	pendCookie := cookieHeaderFrom(rr.Result())
 
 	// Attacker tries to jump to GET /2fa/setup.
-	reqBypass := httptest.NewRequest(http.MethodGet, "/2fa/setup", nil)
+	reqBypass := httptest.NewRequest(http.MethodGet, "/_/auth/2fa/setup", nil)
 	reqBypass.Header.Set("Cookie", pendCookie)
 	rrBypass := httptest.NewRecorder()
 	h.ServeHTTP(rrBypass, reqBypass)
-	if rrBypass.Code != http.StatusFound || rrBypass.Header().Get("Location") != "/login" {
+	if rrBypass.Code != http.StatusFound || rrBypass.Header().Get("Location") != "/_/auth/login" {
 		t.Fatalf("CRITICAL: enrolled user pending token accessed /2fa/setup: status=%d loc=%q", rrBypass.Code, rrBypass.Header().Get("Location"))
 	}
 
 	// Attacker tries to load /2fa/qr.
-	reqQR := httptest.NewRequest(http.MethodGet, "/2fa/qr", nil)
+	reqQR := httptest.NewRequest(http.MethodGet, "/_/auth/2fa/qr", nil)
 	reqQR.Header.Set("Cookie", pendCookie)
 	rrQR := httptest.NewRecorder()
 	h.ServeHTTP(rrQR, reqQR)
@@ -216,18 +216,18 @@ func TestForced2FAEnrollmentAfterCLIResetAndQRWorks(t *testing.T) {
 	}
 
 	form := url.Values{"username": {"geeyu"}, "password": {"password123"}, "next": {"/p/jupyter/"}}
-	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/_/auth/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", "http://example.com")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusFound || !strings.HasPrefix(rr.Header().Get("Location"), "/2fa/setup?next=") {
+	if rr.Code != http.StatusFound || !strings.HasPrefix(rr.Header().Get("Location"), "/_/auth/2fa/setup?next=") {
 		t.Fatalf("expected redirect to /2fa/setup?next=..., got %d %q", rr.Code, rr.Header().Get("Location"))
 	}
 	pendCookie := cookieHeaderFrom(rr.Result())
 
 	// GET /2fa/setup returns 200 and sets kw_setup.
-	reqGet := httptest.NewRequest(http.MethodGet, "/2fa/setup?next=/p/jupyter/", nil)
+	reqGet := httptest.NewRequest(http.MethodGet, "/_/auth/2fa/setup?next=/p/jupyter/", nil)
 	reqGet.Header.Set("Cookie", pendCookie)
 	rrGet := httptest.NewRecorder()
 	h.ServeHTTP(rrGet, reqGet)
@@ -237,7 +237,7 @@ func TestForced2FAEnrollmentAfterCLIResetAndQRWorks(t *testing.T) {
 	bothCookies := pendCookie + "; " + cookieHeaderFrom(rrGet.Result())
 
 	// GET /2fa/qr MUST return 200 image/png during forced enrollment!
-	reqQR := httptest.NewRequest(http.MethodGet, "/2fa/qr", nil)
+	reqQR := httptest.NewRequest(http.MethodGet, "/_/auth/2fa/qr", nil)
 	reqQR.Header.Set("Cookie", bothCookies)
 	rrQR := httptest.NewRecorder()
 	h.ServeHTTP(rrQR, reqQR)
@@ -253,7 +253,7 @@ func TestForced2FAEnrollmentAfterCLIResetAndQRWorks(t *testing.T) {
 	}
 	code, _ := auth.GenerateTOTPCode(secret, time.Now())
 	postForm := url.Values{"code": {code}, "next": {"/p/jupyter/"}}
-	reqPost := httptest.NewRequest(http.MethodPost, "/2fa/setup", strings.NewReader(postForm.Encode()))
+	reqPost := httptest.NewRequest(http.MethodPost, "/_/auth/2fa/setup", strings.NewReader(postForm.Encode()))
 	reqPost.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	reqPost.Header.Set("Cookie", bothCookies)
 	reqPost.Header.Set("Origin", "http://example.com")
@@ -307,7 +307,7 @@ func TestWebSocketAuthInvariantAndScopedTokens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	apiReq := httptest.NewRequest(http.MethodGet, "/api/services", nil)
+	apiReq := httptest.NewRequest(http.MethodGet, "/_/api/services", nil)
 	apiReq.Header.Set("Authorization", "Bearer "+rawToken)
 	rrAPI := httptest.NewRecorder()
 	h.ServeHTTP(rrAPI, apiReq)
@@ -336,7 +336,7 @@ func TestAPIServicesAuditSettingsAndCSRF(t *testing.T) {
 	sess := loginSessionCookie(t, srv, secret)
 
 	// Cross-origin POST rejected with 403.
-	csrfReq := httptest.NewRequest(http.MethodPost, "/api/services", strings.NewReader(`{"name":"X","port":8080}`))
+	csrfReq := httptest.NewRequest(http.MethodPost, "/_/api/services", strings.NewReader(`{"name":"X","port":8080}`))
 	csrfReq.Header.Set("Cookie", sess)
 	csrfReq.Header.Set("Origin", "https://evil.example")
 	rrCSRF := httptest.NewRecorder()
@@ -347,13 +347,13 @@ func TestAPIServicesAuditSettingsAndCSRF(t *testing.T) {
 
 	// GET /logout rejected (prevents logout CSRF).
 	rrLogoutGet := httptest.NewRecorder()
-	h.ServeHTTP(rrLogoutGet, httptest.NewRequest(http.MethodGet, "/logout", nil))
+	h.ServeHTTP(rrLogoutGet, httptest.NewRequest(http.MethodGet, "/_/auth/logout", nil))
 	if rrLogoutGet.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET /logout = %d, want 405", rrLogoutGet.Code)
 	}
 
 	// Create service via API.
-	addReq := httptest.NewRequest(http.MethodPost, "/api/services", strings.NewReader(`{"name":"Jupyter","port":8888,"category":"Dev"}`))
+	addReq := httptest.NewRequest(http.MethodPost, "/_/api/services", strings.NewReader(`{"name":"Jupyter","port":8888,"category":"Dev"}`))
 	addReq.Header.Set("Cookie", sess)
 	addReq.Header.Set("Origin", "http://example.com")
 	rrAdd := httptest.NewRecorder()
@@ -363,7 +363,7 @@ func TestAPIServicesAuditSettingsAndCSRF(t *testing.T) {
 	}
 
 	// Query SQLite audit log via API — should contain login + service_added.
-	auditReq := httptest.NewRequest(http.MethodGet, "/api/audit?action=service_added", nil)
+	auditReq := httptest.NewRequest(http.MethodGet, "/_/api/audit?action=service_added", nil)
 	auditReq.Header.Set("Cookie", sess)
 	rrAudit := httptest.NewRecorder()
 	h.ServeHTTP(rrAudit, auditReq)
@@ -382,7 +382,7 @@ func TestAPIServicesAuditSettingsAndCSRF(t *testing.T) {
 	}
 
 	// Password change revokes old session cookie.
-	pwReq := httptest.NewRequest(http.MethodPut, "/api/account/password",
+	pwReq := httptest.NewRequest(http.MethodPut, "/_/api/account/password",
 		strings.NewReader(`{"current_password":"password123","new_password":"newpassword456"}`))
 	pwReq.Header.Set("Cookie", sess)
 	pwReq.Header.Set("Origin", "http://example.com")
@@ -393,7 +393,7 @@ func TestAPIServicesAuditSettingsAndCSRF(t *testing.T) {
 	}
 
 	// Old session must now return 401.
-	staleReq := httptest.NewRequest(http.MethodGet, "/api/services", nil)
+	staleReq := httptest.NewRequest(http.MethodGet, "/_/api/services", nil)
 	staleReq.Header.Set("Cookie", sess)
 	rrStale := httptest.NewRecorder()
 	h.ServeHTTP(rrStale, staleReq)

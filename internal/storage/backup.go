@@ -24,7 +24,7 @@ func (s *Store) DBStats(sessionVersion int64) (domain.DBStats, error) {
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE session_version = ? AND revoked_at = '' AND expires_at > ?`, sessionVersion, now).Scan(&st.ActiveSessions)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM passkeys`).Scan(&st.Passkeys)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM access_tokens WHERE expires_at = '' OR expires_at > ?`, now).Scan(&st.ActiveTokens)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM share_links WHERE expires_at > ?`, now).Scan(&st.ActiveShares)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM share_links WHERE expires_at = '' OR expires_at > ?`, now).Scan(&st.ActiveShares)
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM push_subscriptions`).Scan(&st.PushSubscriptions)
 	return st, nil
 }

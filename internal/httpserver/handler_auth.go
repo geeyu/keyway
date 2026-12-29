@@ -18,7 +18,7 @@ const loginErrMsg = "用户名或密码错误"
 func (s *Server) handleLoginRoute(w http.ResponseWriter, r *http.Request) {
 	snap := s.router.Snapshot()
 	if snap.Owner == nil {
-		http.Redirect(w, r, "/setup", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/setup", http.StatusFound)
 		return
 	}
 
@@ -31,22 +31,12 @@ func (s *Server) handleLoginRoute(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		// If already authenticated in Keyway and the form originated from a proxied
-		// backend page (/p/...), forward POST /login to that backend.
-		if s.tryForwardBackendLogin(w, r) {
-			return
-		}
 		s.handleLoginPost(w, r)
 		return
 	}
 
-	// GET /login while already authenticated: if coming from a proxied backend,
-	// forward to it; otherwise go straight to the console.
 	if sess := s.currentSession(r); sess.Valid {
-		if s.handleRefererProxy(w, r) || s.handleRouteCookieProxy(w, r) {
-			return
-		}
-		http.Redirect(w, r, "/", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/", http.StatusFound)
 		return
 	}
 
@@ -87,7 +77,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 			s.sendPushAsync(domain.PushPayload{
 				Title: "🛡️ 登录触发频率限制",
 				Body:  "来源 IP " + ip + " 多次登录失败，已临时封禁 15 分钟。",
-				URL:   "/#audit",
+				URL:   domain.SystemPrefix + "/#audit",
 				Tag:   "login-blocked-" + ip,
 			})
 		}
@@ -104,7 +94,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	// Always read owner fresh from SQLite on login so CLI passwd/2fa-reset takes effect immediately.
 	owner, err := s.store.GetOwner()
 	if err != nil || owner == nil {
-		http.Redirect(w, r, "/setup", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/setup", http.StatusFound)
 		return
 	}
 
@@ -130,26 +120,26 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	secure := s.isSecure(r)
 	dest := next
 	if dest == "" {
-		dest = "/"
+		dest = domain.SystemPrefix + "/"
 	}
 
 	// Strictly separate pending cookie purposes:
-	// - Has2FA() == true  -> Purpose2FAVerify (can ONLY hit /login/2fa)
-	// - Has2FA() == false -> Purpose2FAEnroll (after CLI 2fa-reset; can ONLY hit /2fa/setup)
+	// - Has2FA() == true  -> Purpose2FAVerify (can ONLY hit /_/auth/2fa)
+	// - Has2FA() == false -> Purpose2FAEnroll (after CLI 2fa-reset; can ONLY hit /_/auth/2fa/setup)
 	if owner.Has2FA() {
 		w.Header().Add("Set-Cookie", s.auth.SetPendingCookie(auth.Purpose2FAVerify, owner.SessionVersion, pendingTTLSeconds, secure))
-		http.Redirect(w, r, "/login/2fa?next="+url.QueryEscape(dest), http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/2fa?next="+url.QueryEscape(dest), http.StatusFound)
 		return
 	}
 
 	w.Header().Add("Set-Cookie", s.auth.SetPendingCookie(auth.Purpose2FAEnroll, owner.SessionVersion, pendingTTLSeconds, secure))
-	http.Redirect(w, r, "/2fa/setup?next="+url.QueryEscape(dest), http.StatusFound)
+	http.Redirect(w, r, domain.SystemPrefix+"/auth/2fa/setup?next="+url.QueryEscape(dest), http.StatusFound)
 }
 
 func (s *Server) handleTwoFA(w http.ResponseWriter, r *http.Request) {
 	owner, err := s.store.GetOwner()
 	if err != nil || owner == nil {
-		http.Redirect(w, r, "/setup", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/setup", http.StatusFound)
 		return
 	}
 	siteTitle := s.router.Snapshot().Settings.SiteTitle
@@ -165,7 +155,7 @@ func (s *Server) handleTwoFA(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !owner.Has2FA() || !s.auth.ValidatePending(r.Header.Get("Cookie"), auth.Purpose2FAVerify, owner.SessionVersion) {
-		http.Redirect(w, r, "/login", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/login", http.StatusFound)
 		return
 	}
 	next := r.URL.Query().Get("next")
@@ -188,7 +178,7 @@ func (s *Server) handleTwoFAPost(w http.ResponseWriter, r *http.Request, owner *
 	}
 
 	if !owner.Has2FA() || !s.auth.ValidatePending(r.Header.Get("Cookie"), auth.Purpose2FAVerify, owner.SessionVersion) {
-		http.Redirect(w, r, "/login?next="+url.QueryEscape(next), http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/login?next="+url.QueryEscape(next), http.StatusFound)
 		return
 	}
 
@@ -224,7 +214,7 @@ func (s *Server) handleTwoFAPost(w http.ResponseWriter, r *http.Request, owner *
 		s.sendPushAsync(domain.PushPayload{
 			Title: "🔐 新设备登录通知",
 			Body:  auth.ParseDeviceLabel(r.UserAgent()) + "（" + ip + "）已通过两步验证登录。",
-			URL:   "/#security",
+			URL:   domain.SystemPrefix + "/#security",
 			Tag:   "login-ok-" + ip,
 		})
 	}
@@ -233,7 +223,7 @@ func (s *Server) handleTwoFAPost(w http.ResponseWriter, r *http.Request, owner *
 	w.Header().Add("Set-Cookie", auth.ClearCookie(auth.PendingCookieName, secure))
 	s.issueTrackedSession(w, r, owner.SessionVersion)
 	if next == "" {
-		next = "/"
+		next = domain.SystemPrefix + "/"
 	}
 	http.Redirect(w, r, next, http.StatusFound)
 }
@@ -269,12 +259,12 @@ func (s *Server) resolveSetupMode(r *http.Request, owner *domain.Owner) (setupAu
 func (s *Server) handleTwoFASetup(w http.ResponseWriter, r *http.Request) {
 	owner, err := s.store.GetOwner()
 	if err != nil || owner == nil {
-		http.Redirect(w, r, "/setup", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/setup", http.StatusFound)
 		return
 	}
 	mode, purpose, ver := s.resolveSetupMode(r, owner)
 	if mode == setupModeDenied {
-		http.Redirect(w, r, "/login", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/login", http.StatusFound)
 		return
 	}
 
@@ -419,7 +409,7 @@ func (s *Server) handleTwoFASetupPost(w http.ResponseWriter, r *http.Request, ow
 	}
 
 	if next == "" {
-		next = "/"
+		next = domain.SystemPrefix + "/"
 	}
 	http.Redirect(w, r, next, http.StatusFound)
 }
@@ -481,9 +471,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.Header().Add("Set-Cookie", auth.ClearCookie(auth.SessionCookieName, secure))
 	w.Header().Add("Set-Cookie", auth.ClearCookie(auth.PendingCookieName, secure))
 	w.Header().Add("Set-Cookie", auth.ClearCookie(auth.SetupCookieName, secure))
-	w.Header().Add("Set-Cookie", auth.ClearCookie(auth.ShareCookieName, secure))
 	for _, c := range auth.ClearRouteCookies(r.Header.Get("Cookie"), secure) {
 		w.Header().Add("Set-Cookie", c)
 	}
-	http.Redirect(w, r, "/login", http.StatusFound)
+	http.Redirect(w, r, domain.SystemPrefix+"/auth/login", http.StatusFound)
 }

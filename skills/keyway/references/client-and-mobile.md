@@ -94,7 +94,7 @@ keyway remote add --name "Docs" --port 8080 --path /docs --access lan
 keyway remote update --id docs --port 8081
 keyway remote rm docs
 keyway remote share create --service docs --ttl 2h --max-uses 10
-keyway remote notify --title "Build Green" --body "Ready to test" --url "/app/docs"
+keyway remote notify --title "Build Green" --body "Ready to test" --url "/_/app/docs"
 keyway remote upgrade                                           # Upgrade server remotely
 ```
 
@@ -128,33 +128,36 @@ keyway expose 3000 --path /demo --keep
 
 ---
 
-## 4. Unified Sharing CLI (`keyway share`)
+## 4. Decoupled Sharing CLI (`keyway share` → `/s/<key>/`)
 
-`keyway share` is the single native Go command for sharing **anything** through Keyway — internal URLs, local ports, local static files/directories, or registered services/subpaths — either as a time-limited shell-less guest link (`/s/<token>`) or as a permanent `--public` URL (`/p/<slug>/...`).
+`keyway share` mounts **any** shareable target — internal URL, local port, local static file/directory, or registered service/subpath — directly at **`/s/<key>/`** without creating or mutating any `Service` row:
 
-- **Smart auto-detect**: `keyway share <target>` automatically classifies internal URLs (`http://127.0.0.1:8899/foo/`), ports (`:5173`), local files/directories (`./report.html`, `./dist/`), and registered services (`reports/my-report/`).
-- **Native static hosting (`scheme=static`)**: `keyway share ./dist/` or `keyway service add --static ./dist --path /docs` hosts local files/folders directly inside Keyway (with Range `206` streaming, symlink-escape protection, `AccessMode`, and `/s/` auth — zero external HTTP server required).
-- **Pre-flight probe & live verification**: automatically resolves service ID or path slug, normalizes directory trailing `/` when upstream redirects, fails fast on `404`, and verifies the resulting URL via Go `net/http` Cookie Jar (skipping consumption when `--max-uses > 0`).
-- **Auto-local fallback**: running `keyway remote ...` directly on the gateway host (local `keyway.db` present, no `~/.config/keyway/remote.json`) automatically executes locally without SSH.
+- **Path-native proxy & static hosting**: visitors stay on `/s/<key>/` (never 302-exposing `/p/...`), so copying and forwarding the address bar always works, and unlock/visit cookies are strictly scoped to `Path=/s/<key>/` (zero multi-tab collision).
+- **4 orthogonal axes**:
+  - **Network**: `--public` (default: both public + LAN origins) or `--lan` (LAN/mesh only; public edge strictly returns `403`).
+  - **Gate**: `--slug <name>` (readable `/s/<slug>/`), omit `--slug` (high-entropy secret `/s/kws_<hex>/`), and optional `--passcode <code|auto>` (bcrypt + per-share brute-force rate limit at `/_/auth/share-unlock`).
+  - **Lifecycle**: `--ttl 15m|1h|24h|7d|30d` or `--permanent` (never expires), plus `--max-uses <N>` / `--once` (burn-after-reading).
+  - **Capability**: `--readonly` (default: GET/HEAD/OPTIONS only), `--writable` (HTTP writes), or `--realtime` (HTTP writes + WebSocket).
+- **Auto-local fallback**: running `keyway remote ...` directly on the gateway host automatically executes locally without SSH.
 
 ```bash
 # Smart auto-detect examples
-keyway share http://127.0.0.1:8899/q1-report/ --ttl 168h          # Reuse matching service + mint & verify /s/
-keyway share http://10.0.0.5:3000/demo --slug demo --public       # Convert internal URL into a permanent public URL
-keyway share ./showcase/ --slug my-report --ttl 168h              # Native static host + mint & verify /s/
-keyway share :5173 --ttl 1h                                       # Local port (loopback on server / SSH tunnel on laptop)
-keyway share reports/q1-report/ --ttl 48h                         # Registered service subpath
+keyway share ./showcase/                                    # Native static dir -> 7d secret link (readonly)
+keyway share ./summary.html --slug summary --permanent      # Native static file -> permanent /s/summary/
+keyway share http://127.0.0.1:8899/q1-report/               # Direct internal URL proxy (no Service created)
+keyway share http://10.0.0.5:3000/dash --slug dash --permanent
+keyway share ./plan/ --slug q3-plan --passcode auto         # Passcode-protected share
+keyway share :5173 --lan --ttl 24h --writable               # LAN-only interactive share (public -> 403)
+keyway share ./incident.html --once                         # Burn-after-reading (1h, max-uses=1)
+keyway share reports/q1-report/ --ttl 7d                    # Registered service subpath
 
 # Explicit subcommands & lifecycle management
-keyway share url     http://127.0.0.1:3000/page [--slug /demo] [--public | --ttl 24h] [--json]
-keyway share file    ./dist/                    [--slug /docs] [--public | --ttl 168h] [--json]
-keyway share port    5173                       [--slug /dev]  [--public | --ttl 1h]   [--json]
-keyway share service reports --path /2026-q1/   [--ttl 48h]    [--max-uses 10]         [--json]
+keyway share url|file|port|service <target> [flags]
 keyway share list    [--service reports] [--json]
-keyway share check   <share-id | share-url | kws_token> [--json]  # Non-destructive (0 max_uses consumed)
-keyway share verify  https://gateway.example.com/s/kws_... [sub/asset.png ...]
-keyway share revoke  <share-id>
-keyway share clean                                                # Prune expired & exhausted shares
+keyway share check   <share-id | share-url | slug | token> [--json]
+keyway share verify  https://gateway.example.com/s/q3-plan/ --passcode 8421 [sub/asset.png ...]
+keyway share revoke  <share-id | slug>
+keyway share clean                                          # Prune expired & exhausted shares (keeps permanent)
 ```
 
 ---
@@ -164,7 +167,7 @@ keyway share clean                                                # Prune expire
 ### Install on iOS / Android Home Screen
 1. Log in to Keyway Console on desktop and open **Me → Install App** to display the QR code (or visit your HTTPS origin directly in iOS Safari / Android Chrome).
 2. Tap **Share → Add to Home Screen** to install the unified Liquid Glass workspace shell.
-3. **Per-Service Standalone Apps**: Open any service at `https://gateway.example.com/app/<slug>` and tap **Add to Home Screen** to pin that specific service as its own standalone mobile app with its own icon.
+3. **Per-Service Standalone Apps**: Open any service at `https://gateway.example.com/_/app/<slug>` and tap **Add to Home Screen** to pin that specific service as its own standalone mobile app with its own icon.
 
 ### Enable FaceID / TouchID Passkey
 - Requires **valid HTTPS** (Tailscale Serve `*.ts.net`, Cloudflare Tunnel, or Caddy) and matching `public_origin`.
@@ -175,14 +178,14 @@ keyway share clean                                                # Prune expire
 - Send notifications from CLI or automated CI/cron jobs:
   ```bash
   # Local on gateway host
-  keyway notify --title "Backup Done" --body "SQLite snapshot saved" --url "/"
+  keyway notify --title "Backup Done" --body "SQLite snapshot saved" --url "/_/"
 
   # From laptop
-  keyway remote notify --title "Deploy Live" --body "Tap to inspect" --url "/app/grafana"
+  keyway remote notify --title "Deploy Live" --body "Tap to inspect" --url "/_/app/grafana"
 
   # From any external webhook or script (using a scoped Access Token)
-  curl -fsS -X POST https://gateway.example.com/api/push/notify \
+  curl -fsS -X POST https://gateway.example.com/_/api/push/notify \
     -H "Authorization: Bearer kw_<token>" \
     -H "Content-Type: application/json" \
-    -d '{"title":"Alert","body":"Service restarted","url":"/"}'
+    -d '{"title":"Alert","body":"Service restarted","url":"/_/"}'
   ```

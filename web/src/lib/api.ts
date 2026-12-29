@@ -30,7 +30,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
   }
   const res = await fetch(path, init);
   if (res.status === 401) {
-    window.location.href = '/login';
+    window.location.href = '/_/auth/login';
     throw new Error('登录已过期，请重新登录');
   }
   const data = await res.json().catch(() => ({}));
@@ -73,7 +73,7 @@ export function serviceProxyURL(svc: Service): string {
 }
 
 export function serviceAppURL(svc: Service): string {
-  return `/app${svc.path}`;
+  return `/_/app${svc.path}`;
 }
 
 export function serviceAccessMode(svc: Partial<Service> | null | undefined): AccessMode {

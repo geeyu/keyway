@@ -142,7 +142,7 @@ Usage:
   keyway remote ports [--json]          Scan active listening ports on remote host
   keyway remote share <list|create|revoke> ...
   keyway remote token <list|create|revoke> ...
-  keyway remote notify --title ... --body ... [--url /app/...]
+  keyway remote notify --title ... --body ... [--url /_/app/...]
   keyway remote status                  Show remote systemd status & healthz
   keyway remote upgrade [--version vX.Y.Z] [--check] [--repo owner/repo]
                                         Upgrade Keyway binary on remote gateway
@@ -210,7 +210,7 @@ func runRemoteCmd(args []string) error {
 	case "status":
 		remoteCmd := fmt.Sprintf(
 			`printf "service: "; systemctl --user is-active keyway.service 2>/dev/null || echo unknown; `+
-				`printf "healthz: "; curl -sS --max-time 3 http://127.0.0.1:1314/healthz || echo unreachable; echo ""; `+
+				`printf "healthz: "; curl -sS --max-time 3 http://127.0.0.1:1314/_/healthz || echo unreachable; echo ""; `+
 				`%s service list`,
 			remoteBinExpr(cfg.RemoteBin),
 		)

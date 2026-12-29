@@ -10,88 +10,253 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/geeyu/keyway/internal/domain"
 )
 
-// CreateShareLink creates a short-lived single-service share link (entire service).
-func (s *Store) CreateShareLink(serviceID, name string, allowWS bool, maxUses int, ttl time.Duration) (domain.ShareLink, string, error) {
-	return s.CreateShareLinkWithPath(serviceID, name, "", allowWS, maxUses, ttl)
+const shareSelectColumns = `
+	id, name, slug, target_type, service_id, target_path, target_url,
+	network, gate, capability, token_hash, passcode_hash, max_uses, used_count, expires_at, created_at
+`
+
+func scanShareRow(scan func(dest ...any) error) (domain.ShareLink, error) {
+	var (
+		l      domain.ShareLink
+		tType  string
+		netStr string
+		gate   string
+		capStr string
+		expStr string
+		creStr string
+	)
+	if err := scan(
+		&l.ID, &l.Name, &l.Slug, &tType, &l.ServiceID, &l.TargetPath, &l.TargetURL,
+		&netStr, &gate, &capStr, &l.TokenHash, &l.PasscodeHash, &l.MaxUses, &l.UsedCount, &expStr, &creStr,
+	); err != nil {
+		return domain.ShareLink{}, err
+	}
+	l.TargetType = domain.ShareTargetType(tType)
+	l.Network = domain.ShareNetwork(netStr)
+	l.Gate = domain.ShareGate(gate)
+	l.Capability = domain.ShareCapability(capStr)
+	l.HasPasscode = l.PasscodeHash != ""
+	l.AllowWS = l.EffectiveCapability() == domain.ShareCapRealtime
+	l.ExpiresAt = parseOptTime(expStr)
+	l.CreatedAt = parseTime(creStr)
+	return l, nil
 }
 
-// CreateShareLinkWithPath creates a short-lived share link optionally scoped to a specific targetPath within serviceID.
-func (s *Store) CreateShareLinkWithPath(serviceID, name, targetPath string, allowWS bool, maxUses int, ttl time.Duration) (domain.ShareLink, string, error) {
+// CreateShare creates a first-class, decoupled Share mounted natively at /s/<key>/.
+// Returns the persisted ShareLink and the raw key (either the custom slug or generated kws_<hex>).
+func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostCheckFunc) (domain.ShareLink, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	serviceID = strings.TrimSpace(serviceID)
-	if serviceID == "" {
-		return domain.ShareLink{}, "", fmt.Errorf("%w: service_id is required", domain.ErrInvalidInput)
+	netMode, err := domain.ValidateShareNetwork(in.Network)
+	if err != nil {
+		return domain.ShareLink{}, "", err
 	}
-	var svcPath string
-	err := s.db.QueryRow(`SELECT path FROM services WHERE id = ?`, serviceID).Scan(&svcPath)
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ShareLink{}, "", fmt.Errorf("%w: service %s", domain.ErrNotFound, serviceID)
+	capMode, err := domain.ValidateShareCapability(in.Capability)
+	if err != nil {
+		return domain.ShareLink{}, "", err
 	}
+	slug, err := domain.ValidateShareSlug(in.Slug)
+	if err != nil {
+		return domain.ShareLink{}, "", err
+	}
+	passcode, err := domain.ValidateSharePasscode(in.Passcode)
 	if err != nil {
 		return domain.ShareLink{}, "", err
 	}
 
-	normPath, err := domain.NormalizeShareTargetPath(targetPath, domain.ProxyPrefix+svcPath)
-	if err != nil {
-		return domain.ShareLink{}, "", err
-	}
-
-	name = strings.TrimSpace(name)
+	name := strings.TrimSpace(in.Name)
 	if len([]rune(name)) > domain.MaxTokenNameLen {
 		return domain.ShareLink{}, "", fmt.Errorf("%w: share name exceeds %d characters", domain.ErrInvalidInput, domain.MaxTokenNameLen)
 	}
-	if maxUses < 0 || maxUses > 10000 {
-		return domain.ShareLink{}, "", fmt.Errorf("%w: max_uses must be between 0 and 10000", domain.ErrInvalidInput)
+	if in.MaxUses < 0 || in.MaxUses > 100000 {
+		return domain.ShareLink{}, "", fmt.Errorf("%w: max_uses must be between 0 and 100000", domain.ErrInvalidInput)
 	}
-	if ttl < time.Minute || ttl > 30*24*time.Hour {
-		return domain.ShareLink{}, "", fmt.Errorf("%w: ttl must be between 1 minute and 30 days", domain.ErrInvalidInput)
+	if in.TTL < 0 {
+		return domain.ShareLink{}, "", fmt.Errorf("%w: ttl cannot be negative", domain.ErrInvalidInput)
+	}
+	if in.TTL > 0 && in.TTL < time.Minute {
+		return domain.ShareLink{}, "", fmt.Errorf("%w: ttl must be 0 (permanent) or at least 1 minute", domain.ErrInvalidInput)
+	}
+
+	targetType := in.TargetType
+	if targetType == "" {
+		switch {
+		case strings.TrimSpace(in.ServiceID) != "":
+			targetType = domain.ShareTargetService
+		case strings.HasPrefix(strings.TrimSpace(in.TargetURL), "/"):
+			targetType = domain.ShareTargetStatic
+		default:
+			targetType = domain.ShareTargetUpstream
+		}
+	}
+
+	var (
+		serviceID  string
+		targetPath string
+		targetURL  string
+	)
+	switch targetType {
+	case domain.ShareTargetService:
+		serviceID = strings.TrimSpace(in.ServiceID)
+		if serviceID == "" {
+			return domain.ShareLink{}, "", fmt.Errorf("%w: service_id is required for service share", domain.ErrInvalidInput)
+		}
+		var (
+			svcPath    string
+			accessMode string
+			noAuth     int
+		)
+		err := s.db.QueryRow(`SELECT path, access_mode, no_auth FROM services WHERE id = ?`, serviceID).Scan(&svcPath, &accessMode, &noAuth)
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ShareLink{}, "", fmt.Errorf("%w: service %s", domain.ErrNotFound, serviceID)
+		}
+		if err != nil {
+			return domain.ShareLink{}, "", err
+		}
+		effAccess := domain.Service{AccessMode: domain.AccessMode(accessMode), NoAuth: noAuth != 0}.EffectiveAccessMode()
+		if effAccess == domain.AccessLANOnly && netMode != domain.ShareNetworkLAN {
+			return domain.ShareLink{}, "", fmt.Errorf("%w: service %q is lan_only and cannot be shared with network=public (use --lan)", domain.ErrForbidden, serviceID)
+		}
+		normPath, nerr := domain.NormalizeShareTargetPath(in.TargetPath, domain.ProxyPrefix+svcPath)
+		if nerr != nil {
+			return domain.ShareLink{}, "", nerr
+		}
+		targetPath = normPath
+
+	case domain.ShareTargetUpstream:
+		validated, verr := domain.ValidateShareUpstreamURL(in.TargetURL, selfCheck)
+		if verr != nil {
+			return domain.ShareLink{}, "", verr
+		}
+		targetURL = validated
+
+	case domain.ShareTargetStatic:
+		validated, verr := domain.ValidateStaticBackendPath(in.TargetURL)
+		if verr != nil {
+			return domain.ShareLink{}, "", verr
+		}
+		targetURL = validated
+		// Static file hosting is inherently read-only.
+		capMode = domain.ShareCapReadOnly
+
+	default:
+		return domain.ShareLink{}, "", fmt.Errorf("%w: invalid target_type %q", domain.ErrInvalidInput, targetType)
+	}
+
+	// Determine key & gate.
+	rawKey := slug
+	gate := domain.ShareGateOpen
+	if rawKey == "" {
+		rawBytes := make([]byte, 24)
+		if _, err := rand.Read(rawBytes); err != nil {
+			return domain.ShareLink{}, "", err
+		}
+		rawKey = "kws_" + hex.EncodeToString(rawBytes)
+		gate = domain.ShareGateSecret
+	}
+	var passcodeHash string
+	if passcode != "" {
+		gate = domain.ShareGatePasscode
+		h, err := bcrypt.GenerateFromPassword([]byte(passcode), bcrypt.DefaultCost)
+		if err != nil {
+			return domain.ShareLink{}, "", fmt.Errorf("hash passcode: %w", err)
+		}
+		passcodeHash = string(h)
+	}
+
+	keyHashBytes := sha256.Sum256([]byte(rawKey))
+	keyHash := hex.EncodeToString(keyHashBytes[:])
+
+	if slug != "" {
+		var existingID string
+		err := s.db.QueryRow(`SELECT id FROM share_links WHERE slug = ? OR token_hash = ?`, slug, keyHash).Scan(&existingID)
+		if err == nil && existingID != "" {
+			return domain.ShareLink{}, "", fmt.Errorf("%w: share slug %q is already in use", domain.ErrConflict, slug)
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return domain.ShareLink{}, "", err
+		}
 	}
 
 	idBytes := make([]byte, 8)
-	rawBytes := make([]byte, 24)
 	if _, err := rand.Read(idBytes); err != nil {
 		return domain.ShareLink{}, "", err
 	}
-	if _, err := rand.Read(rawBytes); err != nil {
-		return domain.ShareLink{}, "", err
+	now := time.Now().UTC()
+	var expPtr *time.Time
+	expStr := ""
+	if in.TTL > 0 {
+		t := now.Add(in.TTL)
+		expPtr = &t
+		expStr = t.Format(time.RFC3339)
 	}
 
-	rawToken := "kws_" + hex.EncodeToString(rawBytes)
-	hash := sha256.Sum256([]byte(rawToken))
-	now := time.Now().UTC()
-	exp := now.Add(ttl)
-
 	link := domain.ShareLink{
-		ID:         "sh_" + hex.EncodeToString(idBytes),
-		ServiceID:  serviceID,
-		Name:       name,
-		TargetPath: normPath,
-		TokenHash:  hex.EncodeToString(hash[:]),
-		AllowWS:    allowWS,
-		MaxUses:    maxUses,
-		UsedCount:  0,
-		ExpiresAt:  exp,
-		CreatedAt:  now,
+		ID:           "sh_" + hex.EncodeToString(idBytes),
+		Name:         name,
+		Slug:         slug,
+		TargetType:   targetType,
+		ServiceID:    serviceID,
+		TargetPath:   targetPath,
+		TargetURL:    targetURL,
+		Network:      netMode,
+		Gate:         gate,
+		Capability:   capMode,
+		HasPasscode:  passcodeHash != "",
+		TokenHash:    keyHash,
+		PasscodeHash: passcodeHash,
+		AllowWS:      capMode == domain.ShareCapRealtime,
+		MaxUses:      in.MaxUses,
+		UsedCount:    0,
+		ExpiresAt:    expPtr,
+		CreatedAt:    now,
 	}
 
 	_, err = s.db.Exec(`
-		INSERT INTO share_links (id, service_id, name, target_path, token_hash, allow_ws, max_uses, used_count, expires_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-		link.ID, link.ServiceID, link.Name, link.TargetPath, link.TokenHash, boolToInt(link.AllowWS),
-		link.MaxUses, exp.Format(time.RFC3339), now.Format(time.RFC3339),
+		INSERT INTO share_links (
+			id, name, slug, target_type, service_id, target_path, target_url,
+			network, gate, capability, token_hash, passcode_hash, max_uses, used_count, expires_at, created_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+		link.ID, link.Name, link.Slug, string(link.TargetType), link.ServiceID, link.TargetPath, link.TargetURL,
+		string(link.Network), string(link.Gate), string(link.Capability),
+		link.TokenHash, link.PasscodeHash, link.MaxUses, expStr, now.Format(time.RFC3339),
 	)
 	if err != nil {
 		return domain.ShareLink{}, "", fmt.Errorf("insert share_link: %w", err)
 	}
-	return link, rawToken, nil
+	return link, rawKey, nil
 }
 
-// ListShareLinks returns active (non-expired) share links, optionally filtered by serviceID.
+// CreateShareLink is a convenience helper creating a service-scoped secret share.
+func (s *Store) CreateShareLink(serviceID, name string, allowWS bool, maxUses int, ttl time.Duration) (domain.ShareLink, string, error) {
+	return s.CreateShareLinkWithPath(serviceID, name, "", allowWS, maxUses, ttl)
+}
+
+// CreateShareLinkWithPath is a convenience helper creating a service/subpath secret share.
+func (s *Store) CreateShareLinkWithPath(serviceID, name, targetPath string, allowWS bool, maxUses int, ttl time.Duration) (domain.ShareLink, string, error) {
+	capMode := domain.ShareCapReadOnly
+	if allowWS {
+		capMode = domain.ShareCapRealtime
+	}
+	return s.CreateShare(domain.CreateShareInput{
+		Name:       name,
+		TargetType: domain.ShareTargetService,
+		ServiceID:  serviceID,
+		TargetPath: targetPath,
+		Network:    domain.ShareNetworkPublic,
+		Capability: capMode,
+		MaxUses:    maxUses,
+		TTL:        ttl,
+	}, nil)
+}
+
+// ListShareLinks returns active (non-expired or permanent) shares, optionally filtered by serviceID.
 func (s *Store) ListShareLinks(serviceID string) ([]domain.ShareLink, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	var (
@@ -100,15 +265,15 @@ func (s *Store) ListShareLinks(serviceID string) ([]domain.ShareLink, error) {
 	)
 	if serviceID != "" {
 		rows, err = s.db.Query(`
-			SELECT id, service_id, name, target_path, allow_ws, max_uses, used_count, expires_at, created_at
+			SELECT `+shareSelectColumns+`
 			FROM share_links
-			WHERE service_id = ? AND expires_at > ?
+			WHERE service_id = ? AND (expires_at = '' OR expires_at > ?)
 			ORDER BY created_at DESC`, serviceID, now)
 	} else {
 		rows, err = s.db.Query(`
-			SELECT id, service_id, name, target_path, allow_ws, max_uses, used_count, expires_at, created_at
+			SELECT `+shareSelectColumns+`
 			FROM share_links
-			WHERE expires_at > ?
+			WHERE expires_at = '' OR expires_at > ?
 			ORDER BY created_at DESC`, now)
 	}
 	if err != nil {
@@ -118,203 +283,110 @@ func (s *Store) ListShareLinks(serviceID string) ([]domain.ShareLink, error) {
 
 	out := make([]domain.ShareLink, 0)
 	for rows.Next() {
-		var (
-			l       domain.ShareLink
-			allowWS int
-			exp     string
-			created string
-		)
-		if err := rows.Scan(&l.ID, &l.ServiceID, &l.Name, &l.TargetPath, &allowWS, &l.MaxUses, &l.UsedCount, &exp, &created); err != nil {
+		l, err := scanShareRow(rows.Scan)
+		if err != nil {
 			return nil, err
 		}
-		l.AllowWS = allowWS != 0
-		l.ExpiresAt = parseTime(exp)
-		l.CreatedAt = parseTime(created)
 		out = append(out, l)
 	}
 	return out, rows.Err()
 }
 
-// RedeemShareLink validates a raw share token atomically, checks expiry and max_uses,
-// increments used_count, and returns the share link record.
-func (s *Store) RedeemShareLink(rawToken string) (*domain.ShareLink, error) {
-	rawToken = strings.TrimSpace(rawToken)
-	if !strings.HasPrefix(rawToken, "kws_") {
+// LookupShareByKey fetches a ShareLink by its raw URL key (custom slug OR kws_<hex>) via O(1) SHA-256 lookup
+// without mutating used_count. Returns (nil, nil) if not found.
+func (s *Store) LookupShareByKey(rawKey string) (*domain.ShareLink, error) {
+	rawKey = strings.TrimSpace(rawKey)
+	if rawKey == "" {
 		return nil, nil
 	}
-	hash := sha256.Sum256([]byte(rawToken))
+	hash := sha256.Sum256([]byte(rawKey))
 	hashHex := hex.EncodeToString(hash[:])
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
-	var (
-		l       domain.ShareLink
-		allowWS int
-		expStr  string
-		creStr  string
-	)
-	err = tx.QueryRow(`
-		SELECT id, service_id, name, target_path, allow_ws, max_uses, used_count, expires_at, created_at
-		FROM share_links WHERE token_hash = ?`, hashHex).
-		Scan(&l.ID, &l.ServiceID, &l.Name, &l.TargetPath, &allowWS, &l.MaxUses, &l.UsedCount, &expStr, &creStr)
+	row := s.db.QueryRow(`SELECT `+shareSelectColumns+` FROM share_links WHERE token_hash = ?`, hashHex)
+	l, err := scanShareRow(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("redeem share link: %w", err)
-	}
-	l.AllowWS = allowWS != 0
-	l.ExpiresAt = parseTime(expStr)
-	l.CreatedAt = parseTime(creStr)
-
-	if time.Now().UTC().After(l.ExpiresAt) {
-		return nil, nil
-	}
-	if l.MaxUses > 0 && l.UsedCount >= l.MaxUses {
-		return nil, nil
-	}
-	l.UsedCount++
-	if _, err := tx.Exec(`UPDATE share_links SET used_count = ? WHERE id = ?`, l.UsedCount, l.ID); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("lookup share by key: %w", err)
 	}
 	return &l, nil
 }
 
-// VerifyShare verifies a share link ID referenced by a kw_share cookie is still present,
-// bound to serviceID, non-expired, and allows WebSocket if requireWS is true.
-// It returns active and the optional TargetPath scope ("" = entire service).
-func (s *Store) VerifyShare(shareID, serviceID string, requireWS bool) (bool, string, error) {
-	if shareID == "" || serviceID == "" {
-		return false, "", nil
-	}
-	var (
-		svcID      string
-		targetPath string
-		allowWS    int
-		expStr     string
-	)
-	err := s.db.QueryRow(
-		`SELECT service_id, target_path, allow_ws, expires_at FROM share_links WHERE id = ?`,
-		shareID,
-	).Scan(&svcID, &targetPath, &allowWS, &expStr)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, "", nil
-	}
-	if err != nil {
-		return false, "", err
-	}
-	if svcID != serviceID {
-		return false, "", nil
-	}
-	if requireWS && allowWS == 0 {
-		return false, "", nil
-	}
-	exp := parseTime(expStr)
-	if exp.IsZero() || !time.Now().UTC().Before(exp) {
-		return false, "", nil
-	}
-	return true, targetPath, nil
+// LookupShareLinkByToken aliases LookupShareByKey for callers holding either a slug or kws_ token.
+func (s *Store) LookupShareLinkByToken(rawKey string) (*domain.ShareLink, error) {
+	return s.LookupShareByKey(rawKey)
 }
 
-// GetShareLink fetches a share link by ID without modifying used_count.
-// Returns (nil, nil) if not found.
+// GetShareLink fetches a ShareLink by ID without modifying used_count.
 func (s *Store) GetShareLink(id string) (*domain.ShareLink, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, nil
 	}
-	var (
-		l       domain.ShareLink
-		allowWS int
-		expStr  string
-		creStr  string
-	)
-	err := s.db.QueryRow(`
-		SELECT id, service_id, name, target_path, allow_ws, max_uses, used_count, expires_at, created_at
-		FROM share_links WHERE id = ?`, id).
-		Scan(&l.ID, &l.ServiceID, &l.Name, &l.TargetPath, &allowWS, &l.MaxUses, &l.UsedCount, &expStr, &creStr)
+	row := s.db.QueryRow(`SELECT `+shareSelectColumns+` FROM share_links WHERE id = ?`, id)
+	l, err := scanShareRow(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get share link: %w", err)
 	}
-	l.AllowWS = allowWS != 0
-	l.ExpiresAt = parseTime(expStr)
-	l.CreatedAt = parseTime(creStr)
 	return &l, nil
 }
 
-// LookupShareLinkByToken inspects a raw share token (kws_...) without incrementing used_count.
-// Returns (nil, nil) if not found or malformed.
-func (s *Store) LookupShareLinkByToken(rawToken string) (*domain.ShareLink, error) {
-	rawToken = strings.TrimSpace(rawToken)
-	if !strings.HasPrefix(rawToken, "kws_") {
-		return nil, nil
-	}
-	hash := sha256.Sum256([]byte(rawToken))
-	hashHex := hex.EncodeToString(hash[:])
-	var (
-		l       domain.ShareLink
-		allowWS int
-		expStr  string
-		creStr  string
-	)
-	err := s.db.QueryRow(`
-		SELECT id, service_id, name, target_path, allow_ws, max_uses, used_count, expires_at, created_at
-		FROM share_links WHERE token_hash = ?`, hashHex).
-		Scan(&l.ID, &l.ServiceID, &l.Name, &l.TargetPath, &allowWS, &l.MaxUses, &l.UsedCount, &expStr, &creStr)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("lookup share link: %w", err)
-	}
-	l.AllowWS = allowWS != 0
-	l.ExpiresAt = parseTime(expStr)
-	l.CreatedAt = parseTime(creStr)
-	return &l, nil
-}
-
-// IsShareActive verifies a share link ID referenced by a kw_share cookie is still present,
-// bound to serviceID, non-expired, and allows WebSocket if requireWS is true.
-func (s *Store) IsShareActive(shareID, serviceID string, requireWS bool) (bool, error) {
-	ok, _, err := s.VerifyShare(shareID, serviceID, requireWS)
-	return ok, err
-}
-
-// RevokeShareLink deletes a share link by ID, immediately invalidating both the link and any issued kw_share cookies.
-func (s *Store) RevokeShareLink(id string) error {
+// ConsumeShareUse atomically increments used_count iff the share exists, is not expired,
+// and has remaining capacity (max_uses == 0 OR used_count < max_uses).
+func (s *Store) ConsumeShareUse(id string) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`DELETE FROM share_links WHERE id = ?`, id)
+	now := time.Now().UTC().Format(time.RFC3339)
+	res, err := s.db.Exec(`
+		UPDATE share_links
+		SET used_count = used_count + 1
+		WHERE id = ?
+		  AND (expires_at = '' OR expires_at > ?)
+		  AND (max_uses = 0 OR used_count < max_uses)`,
+		id, now,
+	)
+	if err != nil {
+		return false, fmt.Errorf("consume share use: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// TouchShareUse increments used_count for unlimited-use shares (best-effort analytics).
+func (s *Store) TouchShareUse(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, _ = s.db.Exec(`UPDATE share_links SET used_count = used_count + 1 WHERE id = ?`, id)
+}
+
+// RevokeShareLink deletes a share link by ID or slug, immediately invalidating access.
+func (s *Store) RevokeShareLink(idOrSlug string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ref := strings.TrimSpace(idOrSlug)
+	res, err := s.db.Exec(`DELETE FROM share_links WHERE id = ? OR (slug != '' AND slug = ?)`, ref, ref)
 	if err != nil {
 		return fmt.Errorf("revoke share link: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("%w: share link %s", domain.ErrNotFound, id)
+		return fmt.Errorf("%w: share link %s", domain.ErrNotFound, ref)
 	}
 	return nil
 }
 
-// PruneShareLinks deletes all expired or exhausted share links from SQLite and returns the count removed.
+// PruneShareLinks deletes all expired (non-permanent) or exhausted share links from SQLite.
 func (s *Store) PruneShareLinks() (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC().Format(time.RFC3339)
 	res, err := s.db.Exec(`
 		DELETE FROM share_links
-		WHERE expires_at <= ? OR (max_uses > 0 AND used_count >= max_uses)`, now)
+		WHERE (expires_at != '' AND expires_at <= ?)
+		   OR (max_uses > 0 AND used_count >= max_uses)`, now)
 	if err != nil {
 		return 0, fmt.Errorf("prune share links: %w", err)
 	}

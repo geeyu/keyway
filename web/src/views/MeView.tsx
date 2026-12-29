@@ -65,7 +65,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
     setCheckingUpdate(true);
     setUpdateError('');
     try {
-      const res = await api<UpdateCheckResponse>('/api/system/update-check');
+      const res = await api<UpdateCheckResponse>('/_/api/system/update-check');
       if (res?.error) {
         setUpdateResult(null);
         setUpdateError(res.error);
@@ -118,7 +118,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <form method="POST" action="/logout">
+          <form method="POST" action="/_/auth/logout">
             <button type="submit" className="kw-btn-danger h-9 rounded-full px-4 text-sm">
               <LogOut className="h-3.5 w-3.5" />
               <span>退出登录</span>
@@ -206,7 +206,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
               title="两步验证（TOTP）"
               value="已启用"
               valueTone="ok"
-              href="/2fa/setup"
+              href="/_/auth/2fa/setup"
             />
           </div>
         </section>
@@ -355,7 +355,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
       </div>
 
       {/* Mobile Sign Out */}
-      <form method="POST" action="/logout" className="lg:hidden">
+      <form method="POST" action="/_/auth/logout" className="lg:hidden">
         <button
           type="submit"
           className="kw-btn-danger h-11 w-full rounded-full text-sm"

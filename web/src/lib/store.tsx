@@ -291,7 +291,7 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
 
   const reloadServices = useCallback(async () => {
     try {
-      const data = await api<{ services?: Service[]; health?: Record<string, HealthState> }>('/api/services');
+      const data = await api<{ services?: Service[]; health?: Record<string, HealthState> }>('/_/api/services');
       setServices(data.services || []);
       if (data.health) setHealth(data.health);
     } catch (err: any) {
@@ -301,7 +301,7 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
 
   const refreshStats = useCallback(async (silent = true) => {
     try {
-      const data = await api<{ stats?: StatsSnapshot; health?: Record<string, HealthState> }>('/api/stats');
+      const data = await api<{ stats?: StatsSnapshot; health?: Record<string, HealthState> }>('/_/api/stats');
       if (data.stats) setStats(data.stats);
       if (data.health) setHealth(data.health);
       if (!silent) toast.success('已刷新实时指标');
@@ -313,7 +313,7 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
   const probeHealth = useCallback(async () => {
     setProbing(true);
     try {
-      const data = await api<{ health?: Record<string, HealthState> }>('/api/health', { method: 'POST' });
+      const data = await api<{ health?: Record<string, HealthState> }>('/_/api/health', { method: 'POST' });
       if (data.health) setHealth(data.health);
       toast.success('已完成连通状态探测');
     } catch (err: any) {
@@ -327,7 +327,7 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
   const connectSSE = useCallback(() => {
     if (typeof window.EventSource !== 'function' || sseRef.current) return;
     try {
-      const es = new EventSource('/api/events');
+      const es = new EventSource('/_/api/events');
       sseRef.current = es;
       es.addEventListener('open', () => setSseConnected(true));
       es.addEventListener('health', (e: MessageEvent) => {

@@ -23,7 +23,7 @@ func loginWithUA(t *testing.T, srv *Server, totpSecret, ua string, at time.Time)
 	h := srv.Handler()
 
 	form := url.Values{"username": {"geeyu"}, "password": {"password123"}}
-	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/_/auth/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", "http://example.com")
 	req.Header.Set("User-Agent", ua)
@@ -39,14 +39,14 @@ func loginWithUA(t *testing.T, srv *Server, totpSecret, ua string, at time.Time)
 		t.Fatal(err)
 	}
 	form2 := url.Values{"code": {code}}
-	req2 := httptest.NewRequest(http.MethodPost, "/login/2fa", strings.NewReader(form2.Encode()))
+	req2 := httptest.NewRequest(http.MethodPost, "/_/auth/2fa", strings.NewReader(form2.Encode()))
 	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req2.Header.Set("Cookie", pendCookie)
 	req2.Header.Set("Origin", "http://example.com")
 	req2.Header.Set("User-Agent", ua)
 	rr2 := httptest.NewRecorder()
 	h.ServeHTTP(rr2, req2)
-	if rr2.Code != http.StatusFound || rr2.Header().Get("Location") != "/" {
+	if rr2.Code != http.StatusFound || rr2.Header().Get("Location") != "/_/" {
 		t.Fatalf("login step 2 = %d loc=%q", rr2.Code, rr2.Header().Get("Location"))
 	}
 	return cookieHeaderFrom(rr2.Result())
@@ -61,7 +61,7 @@ func TestTrackedSessionsAndLegacyCookieCompat(t *testing.T) {
 	cookieB := loginWithUA(t, srv, secret, "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) AppleWebKit/605 Mobile Safari/605", now.Add(30*time.Second))
 
 	// Device A lists sessions -> sees 2, with exactly 1 marked current.
-	reqList := httptest.NewRequest(http.MethodGet, "/api/sessions", nil)
+	reqList := httptest.NewRequest(http.MethodGet, "/_/api/sessions", nil)
 	reqList.Header.Set("Cookie", cookieA)
 	rrList := httptest.NewRecorder()
 	h.ServeHTTP(rrList, reqList)
@@ -91,7 +91,7 @@ func TestTrackedSessionsAndLegacyCookieCompat(t *testing.T) {
 	}
 
 	// Device A kicks Device B.
-	reqDel := httptest.NewRequest(http.MethodDelete, "/api/sessions/"+otherID, nil)
+	reqDel := httptest.NewRequest(http.MethodDelete, "/_/api/sessions/"+otherID, nil)
 	reqDel.Header.Set("Cookie", cookieA)
 	reqDel.Header.Set("Origin", "http://example.com")
 	rrDel := httptest.NewRecorder()
@@ -101,7 +101,7 @@ func TestTrackedSessionsAndLegacyCookieCompat(t *testing.T) {
 	}
 
 	// Device B is immediately rejected (401); Device A stays valid (200).
-	reqB := httptest.NewRequest(http.MethodGet, "/api/services", nil)
+	reqB := httptest.NewRequest(http.MethodGet, "/_/api/services", nil)
 	reqB.Header.Set("Cookie", cookieB)
 	rrB := httptest.NewRecorder()
 	h.ServeHTTP(rrB, reqB)
@@ -109,7 +109,7 @@ func TestTrackedSessionsAndLegacyCookieCompat(t *testing.T) {
 		t.Fatalf("kicked device B got %d, want 401", rrB.Code)
 	}
 
-	reqA := httptest.NewRequest(http.MethodGet, "/api/services", nil)
+	reqA := httptest.NewRequest(http.MethodGet, "/_/api/services", nil)
 	reqA.Header.Set("Cookie", cookieA)
 	rrA := httptest.NewRecorder()
 	h.ServeHTTP(rrA, reqA)
@@ -121,7 +121,7 @@ func TestTrackedSessionsAndLegacyCookieCompat(t *testing.T) {
 	owner, _ := st.GetOwner()
 	legacySetCookie := srv.auth.SetSessionCookie(owner.SessionVersion, false)
 	legacyPair := strings.SplitN(legacySetCookie, ";", 2)[0]
-	reqLeg := httptest.NewRequest(http.MethodGet, "/api/services", nil)
+	reqLeg := httptest.NewRequest(http.MethodGet, "/_/api/services", nil)
 	reqLeg.Header.Set("Cookie", legacyPair)
 	rrLeg := httptest.NewRecorder()
 	h.ServeHTTP(rrLeg, reqLeg)
@@ -164,54 +164,38 @@ func TestTemporaryShareLinkIsolation(t *testing.T) {
 	h := srv.Handler()
 	ownerCookie := loginSessionCookie(t, srv, secret)
 
-	// Create share link bound strictly to svcA, max_uses=1, allow_ws=false.
-	body := `{"service_id":"` + svcA.ID + `","name":"Guest Preview","ttl_minutes":30,"max_uses":1,"allow_ws":false}`
-	reqCreate := httptest.NewRequest(http.MethodPost, "/api/shares", strings.NewReader(body))
+	// Create share link bound strictly to svcA, max_uses=1, readonly.
+	body := `{"target_type":"service","service_id":"` + svcA.ID + `","name":"Guest Preview","ttl_minutes":30,"max_uses":1,"capability":"readonly"}`
+	reqCreate := httptest.NewRequest(http.MethodPost, "/_/api/shares", strings.NewReader(body))
 	reqCreate.Header.Set("Content-Type", "application/json")
 	reqCreate.Header.Set("Cookie", ownerCookie)
 	reqCreate.Header.Set("Origin", "http://example.com")
 	rrCreate := httptest.NewRecorder()
 	h.ServeHTTP(rrCreate, reqCreate)
 	if rrCreate.Code != http.StatusCreated {
-		t.Fatalf("POST /api/shares = %d body=%s", rrCreate.Code, rrCreate.Body.String())
+		t.Fatalf("POST /_/api/shares = %d body=%s", rrCreate.Code, rrCreate.Body.String())
 	}
 	var created struct {
 		Share    domain.ShareLink `json:"share"`
-		RawToken string           `json:"raw_token"`
+		RawKey   string           `json:"raw_key"`
 		ShareURL string           `json:"share_url"`
 	}
 	if err := json.Unmarshal(rrCreate.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.RawToken == "" || !strings.HasSuffix(created.ShareURL, "/s/"+created.RawToken) {
+	if created.RawKey == "" || !strings.HasSuffix(created.ShareURL, "/s/"+created.RawKey+"/") {
 		t.Fatalf("unexpected share response: %+v", created)
 	}
 
-	// 1. Guest redeems /s/<raw> -> 302 /p/svca/ + kw_share cookie.
-	rrRedeem := httptest.NewRecorder()
-	h.ServeHTTP(rrRedeem, httptest.NewRequest(http.MethodGet, "/s/"+created.RawToken, nil))
-	if rrRedeem.Code != http.StatusFound || rrRedeem.Header().Get("Location") != "/p/svca/" {
-		t.Fatalf("redeem = %d loc=%q", rrRedeem.Code, rrRedeem.Header().Get("Location"))
-	}
-	guestCookie := cookieHeaderFrom(rrRedeem.Result())
-	if !strings.Contains(guestCookie, auth.ShareCookieName+"=") {
-		t.Fatalf("missing kw_share cookie: %q", guestCookie)
-	}
-
-	// 2. Second redemption past max_uses=1 returns 404.
-	rrSecond := httptest.NewRecorder()
-	h.ServeHTTP(rrSecond, httptest.NewRequest(http.MethodGet, "/s/"+created.RawToken, nil))
-	if rrSecond.Code != http.StatusNotFound {
-		t.Fatalf("second redeem past max_uses = %d, want 404", rrSecond.Code)
-	}
-
-	// 3. Guest accesses svcA -> 200, NO SSO user injected, kw_share stripped from backend Cookie.
-	reqSvcA := httptest.NewRequest(http.MethodGet, "/p/svca/hello", nil)
-	reqSvcA.Header.Set("Cookie", guestCookie)
+	// 1. Guest hits /s/<raw>/hello directly (path-native, stays under /s/) -> 200, NO SSO user injected, kw_sv scoped to /s/<raw>/.
 	rrSvcA := httptest.NewRecorder()
-	h.ServeHTTP(rrSvcA, reqSvcA)
+	h.ServeHTTP(rrSvcA, httptest.NewRequest(http.MethodGet, "/s/"+created.RawKey+"/hello", nil))
 	if rrSvcA.Code != http.StatusOK {
-		t.Fatalf("guest /p/svca/hello = %d body=%s", rrSvcA.Code, rrSvcA.Body.String())
+		t.Fatalf("guest /s/<raw>/hello = %d body=%s", rrSvcA.Code, rrSvcA.Body.String())
+	}
+	guestCookie := cookieHeaderFrom(rrSvcA.Result())
+	if !strings.Contains(guestCookie, auth.ShareVisitCookieName+"=") {
+		t.Fatalf("missing path-scoped kw_sv cookie: %q", guestCookie)
 	}
 	var echo struct {
 		Path    string `json:"path"`
@@ -221,43 +205,50 @@ func TestTemporaryShareLinkIsolation(t *testing.T) {
 	if err := json.Unmarshal(rrSvcA.Body.Bytes(), &echo); err != nil {
 		t.Fatal(err)
 	}
-	if echo.Path != "/hello" || echo.SSOUser != "" || strings.Contains(echo.Cookie, auth.ShareCookieName) {
+	if echo.Path != "/hello" || echo.SSOUser != "" || strings.Contains(echo.Cookie, auth.ShareVisitCookieName) {
 		t.Fatalf("guest proxy leaked info: %+v", echo)
 	}
 
-	// 4. Guest CANNOT access svcB or console /api/*.
+	// 2. Second independent guest (no kw_sv cookie) past max_uses=1 returns 410 Gone.
+	rrSecond := httptest.NewRecorder()
+	h.ServeHTTP(rrSecond, httptest.NewRequest(http.MethodGet, "/s/"+created.RawKey+"/", nil))
+	if rrSecond.Code != http.StatusGone {
+		t.Fatalf("second visitor past max_uses = %d, want 410", rrSecond.Code)
+	}
+
+	// 3. Guest CANNOT access /p/svcb or console /_/api/*.
 	reqSvcB := httptest.NewRequest(http.MethodGet, "/p/"+strings.TrimPrefix(svcB.Path, "/")+"/hello", nil)
 	reqSvcB.Header.Set("Cookie", guestCookie)
 	rrSvcB := httptest.NewRecorder()
 	h.ServeHTTP(rrSvcB, reqSvcB)
-	if rrSvcB.Code != http.StatusFound || !strings.HasPrefix(rrSvcB.Header().Get("Location"), "/login") {
-		t.Fatalf("guest accessing svcB = %d loc=%q, want redirect to /login", rrSvcB.Code, rrSvcB.Header().Get("Location"))
+	if rrSvcB.Code != http.StatusFound || !strings.HasPrefix(rrSvcB.Header().Get("Location"), "/_/auth/login") {
+		t.Fatalf("guest accessing svcB = %d loc=%q, want redirect to /_/auth/login", rrSvcB.Code, rrSvcB.Header().Get("Location"))
 	}
 
-	reqAPI := httptest.NewRequest(http.MethodGet, "/api/services", nil)
+	reqAPI := httptest.NewRequest(http.MethodGet, "/_/api/services", nil)
 	reqAPI.Header.Set("Cookie", guestCookie)
 	rrAPI := httptest.NewRecorder()
 	h.ServeHTTP(rrAPI, reqAPI)
 	if rrAPI.Code != http.StatusUnauthorized {
-		t.Fatalf("guest accessing /api/services = %d, want 401", rrAPI.Code)
+		t.Fatalf("guest accessing /_/api/services = %d, want 401", rrAPI.Code)
 	}
 
-	// 5. Owner revokes share -> guest immediately locked out.
-	reqRev := httptest.NewRequest(http.MethodDelete, "/api/shares/"+created.Share.ID, nil)
+	// 4. Owner revokes share -> guest immediately locked out (404).
+	reqRev := httptest.NewRequest(http.MethodDelete, "/_/api/shares/"+created.Share.ID, nil)
 	reqRev.Header.Set("Cookie", ownerCookie)
 	reqRev.Header.Set("Origin", "http://example.com")
 	rrRev := httptest.NewRecorder()
 	h.ServeHTTP(rrRev, reqRev)
 	if rrRev.Code != http.StatusOK {
-		t.Fatalf("DELETE /api/shares = %d", rrRev.Code)
+		t.Fatalf("DELETE /_/api/shares = %d", rrRev.Code)
 	}
 
-	reqAfter := httptest.NewRequest(http.MethodGet, "/p/svca/hello", nil)
+	reqAfter := httptest.NewRequest(http.MethodGet, "/s/"+created.RawKey+"/hello", nil)
 	reqAfter.Header.Set("Cookie", guestCookie)
 	rrAfter := httptest.NewRecorder()
 	h.ServeHTTP(rrAfter, reqAfter)
-	if rrAfter.Code != http.StatusFound || !strings.HasPrefix(rrAfter.Header().Get("Location"), "/login") {
-		t.Fatalf("revoked guest should be redirected to /login, got %d", rrAfter.Code)
+	if rrAfter.Code != http.StatusNotFound {
+		t.Fatalf("revoked share should return 404, got %d", rrAfter.Code)
 	}
 }
 
@@ -300,7 +291,7 @@ func TestConnectivityTestAndFaviconProxy(t *testing.T) {
 
 	// Reachable connectivity test.
 	bodyOK := `{"scheme":"http","host":"` + hPNG + `","port":` + pPNGs + `}`
-	reqOK := httptest.NewRequest(http.MethodPost, "/api/services/test", strings.NewReader(bodyOK))
+	reqOK := httptest.NewRequest(http.MethodPost, "/_/api/services/test", strings.NewReader(bodyOK))
 	reqOK.Header.Set("Content-Type", "application/json")
 	reqOK.Header.Set("Cookie", cookie)
 	reqOK.Header.Set("Origin", "http://example.com")
@@ -316,7 +307,7 @@ func TestConnectivityTestAndFaviconProxy(t *testing.T) {
 	}
 
 	// SSRF public IP must be blocked.
-	reqSSRF := httptest.NewRequest(http.MethodPost, "/api/services/test", strings.NewReader(`{"scheme":"http","host":"8.8.8.8","port":80}`))
+	reqSSRF := httptest.NewRequest(http.MethodPost, "/_/api/services/test", strings.NewReader(`{"scheme":"http","host":"8.8.8.8","port":80}`))
 	reqSSRF.Header.Set("Content-Type", "application/json")
 	reqSSRF.Header.Set("Cookie", cookie)
 	reqSSRF.Header.Set("Origin", "http://example.com")
@@ -327,7 +318,7 @@ func TestConnectivityTestAndFaviconProxy(t *testing.T) {
 	}
 
 	// Safe PNG favicon proxied with sandbox CSP.
-	reqIcon := httptest.NewRequest(http.MethodGet, "/api/services/"+svcPNG.ID+"/icon", nil)
+	reqIcon := httptest.NewRequest(http.MethodGet, "/_/api/services/"+svcPNG.ID+"/icon", nil)
 	reqIcon.Header.Set("Cookie", cookie)
 	rrIcon := httptest.NewRecorder()
 	h.ServeHTTP(rrIcon, reqIcon)
@@ -339,7 +330,7 @@ func TestConnectivityTestAndFaviconProxy(t *testing.T) {
 	}
 
 	// Unsafe SVG favicon rejected with 404.
-	reqBadIcon := httptest.NewRequest(http.MethodGet, "/api/services/"+svcSVG.ID+"/icon", nil)
+	reqBadIcon := httptest.NewRequest(http.MethodGet, "/_/api/services/"+svcSVG.ID+"/icon", nil)
 	reqBadIcon.Header.Set("Cookie", cookie)
 	rrBadIcon := httptest.NewRecorder()
 	h.ServeHTTP(rrBadIcon, reqBadIcon)
@@ -383,7 +374,7 @@ func TestPWASSEAndBackupEndpoints(t *testing.T) {
 	// 2. SSE initial health frame
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
-	reqSSE := httptest.NewRequest(http.MethodGet, "/api/events", nil).WithContext(ctx)
+	reqSSE := httptest.NewRequest(http.MethodGet, "/_/api/events", nil).WithContext(ctx)
 	reqSSE.Header.Set("Cookie", cookie)
 	rrSSE := httptest.NewRecorder()
 	h.ServeHTTP(rrSSE, reqSSE)
@@ -395,7 +386,7 @@ func TestPWASSEAndBackupEndpoints(t *testing.T) {
 	}
 
 	// 3. Backup stats, secret-free config JSON, and SQLite VACUUM INTO download.
-	reqStats := httptest.NewRequest(http.MethodGet, "/api/backup/stats", nil)
+	reqStats := httptest.NewRequest(http.MethodGet, "/_/api/backup/stats", nil)
 	reqStats.Header.Set("Cookie", cookie)
 	rrStats := httptest.NewRecorder()
 	h.ServeHTTP(rrStats, reqStats)
@@ -403,7 +394,7 @@ func TestPWASSEAndBackupEndpoints(t *testing.T) {
 		t.Fatalf("backup stats = %d body=%s", rrStats.Code, rrStats.Body.String())
 	}
 
-	reqCfg := httptest.NewRequest(http.MethodGet, "/api/backup/config", nil)
+	reqCfg := httptest.NewRequest(http.MethodGet, "/_/api/backup/config", nil)
 	reqCfg.Header.Set("Cookie", cookie)
 	rrCfg := httptest.NewRecorder()
 	h.ServeHTTP(rrCfg, reqCfg)
@@ -417,7 +408,7 @@ func TestPWASSEAndBackupEndpoints(t *testing.T) {
 		}
 	}
 
-	reqDB := httptest.NewRequest(http.MethodGet, "/api/backup/db", nil)
+	reqDB := httptest.NewRequest(http.MethodGet, "/_/api/backup/db", nil)
 	reqDB.Header.Set("Cookie", cookie)
 	rrDB := httptest.NewRecorder()
 	h.ServeHTTP(rrDB, reqDB)
@@ -432,7 +423,7 @@ func TestPasskeyBeginRPIDDomainAndIPGuidance(t *testing.T) {
 	cookie := loginSessionCookie(t, srv, secret)
 
 	// 1. Without PublicOrigin configured, raw IP access returns clear Chinese guidance.
-	reqNoPub := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1314/api/passkeys/begin", nil)
+	reqNoPub := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1314/_/api/passkeys/begin", nil)
 	reqNoPub.Host = "127.0.0.1:1314"
 	reqNoPub.Header.Set("Origin", "http://127.0.0.1:1314")
 	reqNoPub.Header.Set("Cookie", cookie)
@@ -451,7 +442,7 @@ func TestPasskeyBeginRPIDDomainAndIPGuidance(t *testing.T) {
 
 	// 2. NAT-traversal tunnel (e.g. NodeBabyLink) rewriting Host & Origin to 127.0.0.1:1314
 	// MUST preserve PublicOrigin domain RPID = gateway.example.com instead of failing with raw IP!
-	reqTunnel := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1314/api/passkeys/begin", nil)
+	reqTunnel := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:1314/_/api/passkeys/begin", nil)
 	reqTunnel.Host = "127.0.0.1:1314"
 	reqTunnel.Header.Set("Origin", "http://127.0.0.1:1314")
 	reqTunnel.Header.Set("Cookie", cookie)
@@ -462,7 +453,7 @@ func TestPasskeyBeginRPIDDomainAndIPGuidance(t *testing.T) {
 	}
 
 	// 3. Direct domain access (https://gateway.example.com) succeeds with RPID = gateway.example.com.
-	reqDom := httptest.NewRequest(http.MethodPost, "https://gateway.example.com/api/passkeys/begin", nil)
+	reqDom := httptest.NewRequest(http.MethodPost, "https://gateway.example.com/_/api/passkeys/begin", nil)
 	reqDom.Host = "gateway.example.com"
 	reqDom.Header.Set("Origin", "https://gateway.example.com")
 	reqDom.Header.Set("Cookie", cookie)
@@ -473,7 +464,7 @@ func TestPasskeyBeginRPIDDomainAndIPGuidance(t *testing.T) {
 	}
 
 	// 4. Localhost dev access still uses RPID = localhost cleanly.
-	reqLocal := httptest.NewRequest(http.MethodPost, "http://localhost:1314/api/passkeys/begin", nil)
+	reqLocal := httptest.NewRequest(http.MethodPost, "http://localhost:1314/_/api/passkeys/begin", nil)
 	reqLocal.Host = "localhost:1314"
 	reqLocal.Header.Set("Origin", "http://localhost:1314")
 	reqLocal.Header.Set("Cookie", cookie)
@@ -530,7 +521,7 @@ func TestAccessModesAndLANIsolation(t *testing.T) {
 	reqPubTunnel.RemoteAddr = "127.0.0.1:45678"
 	rrPubTunnel := httptest.NewRecorder()
 	h.ServeHTTP(rrPubTunnel, reqPubTunnel)
-	if rrPubTunnel.Code != http.StatusFound || !strings.HasPrefix(rrPubTunnel.Header().Get("Location"), "/login") {
+	if rrPubTunnel.Code != http.StatusFound || !strings.HasPrefix(rrPubTunnel.Header().Get("Location"), "/_/auth/login") {
 		t.Fatalf("public tunnel to /p/lan without login = %d loc=%q, want 302 /login", rrPubTunnel.Code, rrPubTunnel.Header().Get("Location"))
 	}
 
@@ -600,7 +591,7 @@ func TestAccessModesAndLANIsolation(t *testing.T) {
 	reqPriv.RemoteAddr = "127.0.0.1:45678"
 	rrPriv := httptest.NewRecorder()
 	h.ServeHTTP(rrPriv, reqPriv)
-	if rrPriv.Code != http.StatusFound || !strings.HasPrefix(rrPriv.Header().Get("Location"), "/login") {
+	if rrPriv.Code != http.StatusFound || !strings.HasPrefix(rrPriv.Header().Get("Location"), "/_/auth/login") {
 		t.Fatalf("unauthed direct LAN /p/priv = %d, want 302 /login", rrPriv.Code)
 	}
 }
@@ -611,13 +602,13 @@ func TestSystemPortsEndpoint(t *testing.T) {
 
 	// Unauthenticated rejected.
 	rrNo := httptest.NewRecorder()
-	h.ServeHTTP(rrNo, httptest.NewRequest(http.MethodGet, "/api/system/ports", nil))
+	h.ServeHTTP(rrNo, httptest.NewRequest(http.MethodGet, "/_/api/system/ports", nil))
 	if rrNo.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthed /api/system/ports = %d, want 401", rrNo.Code)
 	}
 
 	cookie := loginSessionCookie(t, srv, secret)
-	req := httptest.NewRequest(http.MethodGet, "/api/system/ports", nil)
+	req := httptest.NewRequest(http.MethodGet, "/_/api/system/ports", nil)
 	req.Header.Set("Cookie", cookie)
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
@@ -674,18 +665,18 @@ func TestAppShellPWAManifestIconsAndFrameRelax(t *testing.T) {
 		t.Fatalf("CSP = %q, want frame-ancestors 'self'", rrProxy.Header().Get("Content-Security-Policy"))
 	}
 
-	// 2. Public App Shell, manifest, and generated PNG icons work anonymously (without owner console links).
+	// 2. Public App Shell, manifest, and generated PNG icons work anonymously under /_/app/<slug>.
 	rrApp := httptest.NewRecorder()
-	h.ServeHTTP(rrApp, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/app/demo", nil))
+	h.ServeHTTP(rrApp, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/_/app/demo", nil))
 	if rrApp.Code != http.StatusOK || !strings.Contains(rrApp.Body.String(), `src="/p/demo/"`) || strings.Contains(rrApp.Body.String(), "快捷切换其他应用") {
-		t.Fatalf("public /app/demo unexpected: status=%d", rrApp.Code)
+		t.Fatalf("public /_/app/demo unexpected: status=%d", rrApp.Code)
 	}
 	rrMan := httptest.NewRecorder()
-	h.ServeHTTP(rrMan, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/app/demo/manifest.webmanifest", nil))
-	if rrMan.Code != http.StatusOK || !strings.Contains(rrMan.Body.String(), `"start_url":"/app/demo"`) || !strings.Contains(rrMan.Body.String(), `"Demo App"`) {
-		t.Fatalf("public /app/demo/manifest = %d body=%s", rrMan.Code, rrMan.Body.String())
+	h.ServeHTTP(rrMan, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/_/app/demo/manifest.webmanifest", nil))
+	if rrMan.Code != http.StatusOK || !strings.Contains(rrMan.Body.String(), `"start_url":"/_/app/demo"`) || !strings.Contains(rrMan.Body.String(), `"Demo App"`) {
+		t.Fatalf("public /_/app/demo/manifest = %d body=%s", rrMan.Code, rrMan.Body.String())
 	}
-	for _, iconURL := range []string{"/app/demo/icon-192.png", "/app/demo/icon-512.png"} {
+	for _, iconURL := range []string{"/_/app/demo/icon-192.png", "/_/app/demo/icon-512.png"} {
 		rrIc := httptest.NewRecorder()
 		h.ServeHTTP(rrIc, httptest.NewRequest(http.MethodGet, "https://gateway.example.com"+iconURL, nil))
 		if rrIc.Code != http.StatusOK || !bytes.HasPrefix(rrIc.Body.Bytes(), []byte{0x89, 'P', 'N', 'G'}) {
@@ -693,55 +684,47 @@ func TestAppShellPWAManifestIconsAndFrameRelax(t *testing.T) {
 		}
 	}
 
-	// 3. Private /app/secret redirects anonymous visitors to /login?next=%2Fapp%2Fsecret and does not leak name in manifest.
+	// 3. Private /_/app/secret redirects anonymous visitors to /_/auth/login and does not leak name in manifest.
 	rrPriv := httptest.NewRecorder()
-	h.ServeHTTP(rrPriv, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/app/secret", nil))
-	if rrPriv.Code != http.StatusFound || rrPriv.Header().Get("Location") != "/login?next=%2Fapp%2Fsecret" {
-		t.Fatalf("anonymous /app/secret = %d loc=%q", rrPriv.Code, rrPriv.Header().Get("Location"))
+	h.ServeHTTP(rrPriv, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/_/app/secret", nil))
+	if rrPriv.Code != http.StatusFound || rrPriv.Header().Get("Location") != "/_/auth/login?next=%2F_%2Fapp%2Fsecret" {
+		t.Fatalf("anonymous /_/app/secret = %d loc=%q", rrPriv.Code, rrPriv.Header().Get("Location"))
 	}
 	rrPrivMan := httptest.NewRecorder()
-	h.ServeHTTP(rrPrivMan, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/app/secret/manifest.webmanifest", nil))
+	h.ServeHTTP(rrPrivMan, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/_/app/secret/manifest.webmanifest", nil))
 	if strings.Contains(rrPrivMan.Body.String(), "Secret Notes") {
 		t.Fatalf("unauthenticated private manifest leaked service name: %s", rrPrivMan.Body.String())
 	}
 
-	// 4. Authenticated owner sees app switcher on /app/secret.
-	reqOwner := httptest.NewRequest(http.MethodGet, "https://gateway.example.com/app/secret", nil)
+	// 4. Authenticated owner sees app switcher on /_/app/secret.
+	reqOwner := httptest.NewRequest(http.MethodGet, "https://gateway.example.com/_/app/secret", nil)
 	reqOwner.Header.Set("Cookie", ownerCookie)
 	rrOwner := httptest.NewRecorder()
 	h.ServeHTTP(rrOwner, reqOwner)
 	if rrOwner.Code != http.StatusOK || !strings.Contains(rrOwner.Body.String(), "快捷切换其他应用") {
-		t.Fatalf("owner /app/secret = %d", rrOwner.Code)
+		t.Fatalf("owner /_/app/secret = %d", rrOwner.Code)
 	}
 
-	// 5. Guest share ?app=1 redirects to /app/secret and grants guest-only App Shell.
+	// 5. Guest share serves /s/<key>/ directly without exposing /_/app/ or /p/.
 	_, rawShare, err := st.CreateShareLink(svcPriv.ID, "Phone App", true, 5, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rrRedeem := httptest.NewRecorder()
-	h.ServeHTTP(rrRedeem, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/s/"+rawShare+"?app=1", nil))
-	if rrRedeem.Code != http.StatusFound || rrRedeem.Header().Get("Location") != "/app/secret" {
-		t.Fatalf("share ?app=1 redeem = %d loc=%q", rrRedeem.Code, rrRedeem.Header().Get("Location"))
-	}
-	guestCookie := cookieHeaderFrom(rrRedeem.Result())
-	reqGuestApp := httptest.NewRequest(http.MethodGet, "https://gateway.example.com/app/secret", nil)
-	reqGuestApp.Header.Set("Cookie", guestCookie)
-	rrGuestApp := httptest.NewRecorder()
-	h.ServeHTTP(rrGuestApp, reqGuestApp)
-	if rrGuestApp.Code != http.StatusOK || strings.Contains(rrGuestApp.Body.String(), "快捷切换其他应用") {
-		t.Fatalf("guest /app/secret = %d", rrGuestApp.Code)
+	rrShareDirect := httptest.NewRecorder()
+	h.ServeHTTP(rrShareDirect, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/s/"+rawShare+"/", nil))
+	if rrShareDirect.Code != http.StatusOK {
+		t.Fatalf("direct /s/<raw>/ = %d", rrShareDirect.Code)
 	}
 
-	// 6. lan_only /app/lantool strictly blocked (403) via public domain.
-	reqLO := httptest.NewRequest(http.MethodGet, "https://gateway.example.com/app/lantool", nil)
+	// 6. lan_only /_/app/lantool strictly blocked (403) via public domain.
+	reqLO := httptest.NewRequest(http.MethodGet, "https://gateway.example.com/_/app/lantool", nil)
 	reqLO.Host = "gateway.example.com"
 	reqLO.RemoteAddr = "127.0.0.1:45678"
 	reqLO.Header.Set("Cookie", ownerCookie)
 	rrLO := httptest.NewRecorder()
 	h.ServeHTTP(rrLO, reqLO)
 	if rrLO.Code != http.StatusForbidden {
-		t.Fatalf("public /app/lantool = %d, want 403", rrLO.Code)
+		t.Fatalf("public /_/app/lantool = %d, want 403", rrLO.Code)
 	}
 }
 
@@ -766,7 +749,7 @@ func TestWebPushConfigSubscribeNotifyAndSecurity(t *testing.T) {
 	if err != nil || storedSettings.VAPIDPublicKey == "" || storedSettings.VAPIDPrivateKey == "" {
 		t.Fatalf("missing auto-generated VAPID keys: %+v err=%v", storedSettings, err)
 	}
-	reqCfg := httptest.NewRequest(http.MethodGet, "/api/push/config", nil)
+	reqCfg := httptest.NewRequest(http.MethodGet, "/_/api/push/config", nil)
 	reqCfg.Header.Set("Cookie", cookie)
 	rrCfg := httptest.NewRecorder()
 	h.ServeHTTP(rrCfg, reqCfg)
@@ -790,7 +773,7 @@ func TestWebPushConfigSubscribeNotifyAndSecurity(t *testing.T) {
 	}
 
 	// Verify /api/backup/config and /api/settings NEVER leak VAPID private key either.
-	for _, ep := range []string{"/api/settings", "/api/backup/config"} {
+	for _, ep := range []string{"/_/api/settings", "/_/api/backup/config"} {
 		req := httptest.NewRequest(http.MethodGet, ep, nil)
 		req.Header.Set("Cookie", cookie)
 		rr := httptest.NewRecorder()
@@ -801,7 +784,7 @@ func TestWebPushConfigSubscribeNotifyAndSecurity(t *testing.T) {
 	}
 
 	// 3. POST /api/push/subscribe rejects non-HTTPS endpoint, accepts HTTPS endpoint, and DELETE removes it.
-	reqBad := httptest.NewRequest(http.MethodPost, "/api/push/subscribe", strings.NewReader(`{"endpoint":"http://insecure.local/push","keys":{"p256dh":"abc","auth":"xyz"}}`))
+	reqBad := httptest.NewRequest(http.MethodPost, "/_/api/push/subscribe", strings.NewReader(`{"endpoint":"http://insecure.local/push","keys":{"p256dh":"abc","auth":"xyz"}}`))
 	reqBad.Header.Set("Content-Type", "application/json")
 	reqBad.Header.Set("Cookie", cookie)
 	reqBad.Header.Set("Origin", "http://example.com")
@@ -811,7 +794,7 @@ func TestWebPushConfigSubscribeNotifyAndSecurity(t *testing.T) {
 		t.Fatalf("insecure push endpoint expected 400, got %d", rrBad.Code)
 	}
 
-	reqSub := httptest.NewRequest(http.MethodPost, "/api/push/subscribe", strings.NewReader(`{"endpoint":"https://web.push.apple.com/test-device","keys":{"p256dh":"BTestKey","auth":"AuthKey"}}`))
+	reqSub := httptest.NewRequest(http.MethodPost, "/_/api/push/subscribe", strings.NewReader(`{"endpoint":"https://web.push.apple.com/test-device","keys":{"p256dh":"BTestKey","auth":"AuthKey"}}`))
 	reqSub.Header.Set("Content-Type", "application/json")
 	reqSub.Header.Set("Cookie", cookie)
 	reqSub.Header.Set("Origin", "http://example.com")
@@ -831,7 +814,7 @@ func TestWebPushConfigSubscribeNotifyAndSecurity(t *testing.T) {
 		t.Fatalf("subscription crypto keys leaked in JSON response: %s", rrSub.Body.String())
 	}
 
-	reqDel := httptest.NewRequest(http.MethodDelete, "/api/push/subscriptions/"+subResp.Subscription.ID, nil)
+	reqDel := httptest.NewRequest(http.MethodDelete, "/_/api/push/subscriptions/"+subResp.Subscription.ID, nil)
 	reqDel.Header.Set("Cookie", cookie)
 	reqDel.Header.Set("Origin", "http://example.com")
 	rrDel := httptest.NewRecorder()
@@ -842,7 +825,7 @@ func TestWebPushConfigSubscribeNotifyAndSecurity(t *testing.T) {
 
 	// 4. POST /api/push/notify rejects anonymous callers (401) and accepts valid Bearer Access Token (200).
 	rrAnon := httptest.NewRecorder()
-	h.ServeHTTP(rrAnon, httptest.NewRequest(http.MethodPost, "/api/push/notify", strings.NewReader(`{"title":"hi","body":"world"}`)))
+	h.ServeHTTP(rrAnon, httptest.NewRequest(http.MethodPost, "/_/api/push/notify", strings.NewReader(`{"title":"hi","body":"world"}`)))
 	if rrAnon.Code != http.StatusUnauthorized && rrAnon.Code != http.StatusForbidden {
 		t.Fatalf("anonymous /api/push/notify expected 401/403, got %d", rrAnon.Code)
 	}
@@ -851,7 +834,7 @@ func TestWebPushConfigSubscribeNotifyAndSecurity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reqTok := httptest.NewRequest(http.MethodPost, "/api/push/notify", strings.NewReader(`{"title":"Build Done","body":"All green","url":"/"}`))
+	reqTok := httptest.NewRequest(http.MethodPost, "/_/api/push/notify", strings.NewReader(`{"title":"Build Done","body":"All green","url":"/"}`))
 	reqTok.Header.Set("Content-Type", "application/json")
 	reqTok.Header.Set("Authorization", "Bearer "+rawTok)
 	rrTok := httptest.NewRecorder()
@@ -861,7 +844,7 @@ func TestWebPushConfigSubscribeNotifyAndSecurity(t *testing.T) {
 	}
 
 	// 5. Updating push_health_alerts / push_login_alerts via PUT /api/settings works.
-	reqPatch := httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(`{"push_health_alerts":false,"push_login_alerts":true}`))
+	reqPatch := httptest.NewRequest(http.MethodPut, "/_/api/settings", strings.NewReader(`{"push_health_alerts":false,"push_login_alerts":true}`))
 	reqPatch.Header.Set("Content-Type", "application/json")
 	reqPatch.Header.Set("Cookie", cookie)
 	reqPatch.Header.Set("Origin", "http://example.com")
@@ -909,9 +892,9 @@ func TestPageScopedShareLinkDirectLandingAndIsolation(t *testing.T) {
 	h := srv.Handler()
 	ownerCookie := loginSessionCookie(t, srv, secret)
 
-	// 1. Directory-scoped share: target_path="/20261217-lecture-studio/"
-	reqCreate := httptest.NewRequest(http.MethodPost, "/api/shares", strings.NewReader(
-		`{"service_id":"`+svc.ID+`","name":"讲题报告","target_path":"/p/reports/20261217-lecture-studio/","ttl_minutes":60}`,
+	// 1. Directory-scoped share: target_path="/20261217-lecture-studio/" served directly under /s/<key>/
+	reqCreate := httptest.NewRequest(http.MethodPost, "/_/api/shares", strings.NewReader(
+		`{"target_type":"service","service_id":"`+svc.ID+`","name":"讲题报告","target_path":"/p/reports/20261217-lecture-studio/","ttl_minutes":60}`,
 	))
 	reqCreate.Header.Set("Content-Type", "application/json")
 	reqCreate.Header.Set("Cookie", ownerCookie)
@@ -919,87 +902,52 @@ func TestPageScopedShareLinkDirectLandingAndIsolation(t *testing.T) {
 	rrCreate := httptest.NewRecorder()
 	h.ServeHTTP(rrCreate, reqCreate)
 	if rrCreate.Code != http.StatusCreated {
-		t.Fatalf("POST /api/shares = %d body=%s", rrCreate.Code, rrCreate.Body.String())
+		t.Fatalf("POST /_/api/shares = %d body=%s", rrCreate.Code, rrCreate.Body.String())
 	}
 	var dirShare struct {
-		Share    domain.ShareLink `json:"share"`
-		RawToken string           `json:"raw_token"`
+		Share  domain.ShareLink `json:"share"`
+		RawKey string           `json:"raw_key"`
 	}
 	_ = json.Unmarshal(rrCreate.Body.Bytes(), &dirShare)
 	if dirShare.Share.TargetPath != "/20261217-lecture-studio/" {
 		t.Fatalf("expected normalized target_path /20261217-lecture-studio/, got %q", dirShare.Share.TargetPath)
 	}
 
-	// Redeem redirects directly to the report directory (even if ?app=1 is passed!)
-	rrRedeem := httptest.NewRecorder()
-	h.ServeHTTP(rrRedeem, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/s/"+dirShare.RawToken+"?app=1", nil))
-	if rrRedeem.Code != http.StatusFound || rrRedeem.Header().Get("Location") != "/p/reports/20261217-lecture-studio/" {
-		t.Fatalf("dir share redeem = %d loc=%q", rrRedeem.Code, rrRedeem.Header().Get("Location"))
-	}
-	dirGuestCookie := cookieHeaderFrom(rrRedeem.Result())
-
-	// Allowed: report root, nested design HTML, compare endpoint; injects X-Keyway-Share-Scope: page, strips spoofed header on owner requests.
-	for _, allowedPath := range []string{
-		"/p/reports/20261217-lecture-studio/",
-		"/p/reports/20261217-lecture-studio/design/home.html",
-		"/p/reports/20261217-lecture-studio/compare?b=20261217",
-		"/p/reports/favicon.ico",
+	// Path-native /s/<key>/ renders directory subtree directly without exposing /p/reports/!
+	for _, sub := range []struct {
+		reqPath  string
+		wantPath string
+	}{
+		{"/s/" + dirShare.RawKey + "/", "/20261217-lecture-studio/"},
+		{"/s/" + dirShare.RawKey + "/design/home.html", "/20261217-lecture-studio/design/home.html"},
+		{"/s/" + dirShare.RawKey + "/compare?b=20261217", "/20261217-lecture-studio/compare"},
 	} {
-		req := httptest.NewRequest(http.MethodGet, "https://gateway.example.com"+allowedPath, nil)
+		req := httptest.NewRequest(http.MethodGet, "https://gateway.example.com"+sub.reqPath, nil)
 		req.Host = "gateway.example.com"
-		req.Header.Set("Cookie", dirGuestCookie)
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, req)
 		if rr.Code != http.StatusOK {
-			t.Fatalf("guest allowed path %s = %d body=%s", allowedPath, rr.Code, rr.Body.String())
+			t.Fatalf("guest allowed path %s = %d body=%s", sub.reqPath, rr.Code, rr.Body.String())
 		}
-		if !strings.Contains(rr.Body.String(), `"share_scope":"page"`) || !strings.Contains(rr.Body.String(), `"sso_user":""`) {
-			t.Fatalf("guest allowed path %s unexpected body: %s", allowedPath, rr.Body.String())
+		if !strings.Contains(rr.Body.String(), `"path":"`+sub.wantPath+`"`) || !strings.Contains(rr.Body.String(), `"share_scope":"share"`) || !strings.Contains(rr.Body.String(), `"sso_user":""`) {
+			t.Fatalf("guest allowed path %s unexpected body: %s", sub.reqPath, rr.Body.String())
 		}
-	}
-
-	// Denied (403): root index, sibling report, /api/items
-	for _, deniedPath := range []string{
-		"/p/reports/",
-		"/p/reports/index.html",
-		"/p/reports/api/items",
-		"/p/reports/20261217-other/",
-		"/p/reports/20261217-lecture-studio-evil/",
-	} {
-		req := httptest.NewRequest(http.MethodGet, "https://gateway.example.com"+deniedPath, nil)
-		req.Host = "gateway.example.com"
-		req.Header.Set("Cookie", dirGuestCookie)
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, req)
-		if rr.Code != http.StatusForbidden {
-			t.Fatalf("guest denied path %s = %d, want 403", deniedPath, rr.Code)
-		}
-	}
-
-	// Page-scoped cookie must NOT grant /app/reports shell access either.
-	reqApp := httptest.NewRequest(http.MethodGet, "https://gateway.example.com/app/reports", nil)
-	reqApp.Host = "gateway.example.com"
-	reqApp.Header.Set("Cookie", dirGuestCookie)
-	rrApp := httptest.NewRecorder()
-	h.ServeHTTP(rrApp, reqApp)
-	if rrApp.Code != http.StatusFound || !strings.HasPrefix(rrApp.Header().Get("Location"), "/login") {
-		t.Fatalf("page-scoped guest /app/reports = %d loc=%q, want 302 /login", rrApp.Code, rrApp.Header().Get("Location"))
 	}
 
 	// Owner spoofing X-Keyway-Share-Scope gets stripped cleanly.
 	reqOwner := httptest.NewRequest(http.MethodGet, "https://gateway.example.com/p/reports/20261217-lecture-studio/", nil)
 	reqOwner.Host = "gateway.example.com"
 	reqOwner.Header.Set("Cookie", ownerCookie)
-	reqOwner.Header.Set("X-Keyway-Share-Scope", "page")
+	reqOwner.Header.Set("X-Keyway-Share-Scope", "share")
 	rrOwner := httptest.NewRecorder()
 	h.ServeHTTP(rrOwner, reqOwner)
 	if rrOwner.Code != http.StatusOK || !strings.Contains(rrOwner.Body.String(), `"share_scope":""`) {
 		t.Fatalf("owner spoofed share scope not stripped: %d %s", rrOwner.Code, rrOwner.Body.String())
 	}
 
-	// 2. Single Unicode HTML file share: target_path="/20261221-编排实录.html"
-	reqFile := httptest.NewRequest(http.MethodPost, "/api/shares", strings.NewReader(
-		`{"service_id":"`+svc.ID+`","name":"编排实录","target_path":"/20261221-编排实录.html","ttl_minutes":60}`,
+	// 2. Single Unicode HTML file share: target_path="/20261221-编排实录.html" served directly under /s/<key>/
+	reqFile := httptest.NewRequest(http.MethodPost, "/_/api/shares", strings.NewReader(
+		`{"target_type":"service","service_id":"`+svc.ID+`","name":"编排实录","target_path":"/20261221-编排实录.html","ttl_minutes":60}`,
 	))
 	reqFile.Header.Set("Content-Type", "application/json")
 	reqFile.Header.Set("Cookie", ownerCookie)
@@ -1007,41 +955,29 @@ func TestPageScopedShareLinkDirectLandingAndIsolation(t *testing.T) {
 	rrFile := httptest.NewRecorder()
 	h.ServeHTTP(rrFile, reqFile)
 	if rrFile.Code != http.StatusCreated {
-		t.Fatalf("POST /api/shares (file) = %d body=%s", rrFile.Code, rrFile.Body.String())
+		t.Fatalf("POST /_/api/shares (file) = %d body=%s", rrFile.Code, rrFile.Body.String())
 	}
 	var fileShare struct {
-		RawToken string `json:"raw_token"`
+		RawKey string `json:"raw_key"`
 	}
 	_ = json.Unmarshal(rrFile.Body.Bytes(), &fileShare)
 
-	rrFileRedeem := httptest.NewRecorder()
-	h.ServeHTTP(rrFileRedeem, httptest.NewRequest(http.MethodGet, "https://gateway.example.com/s/"+fileShare.RawToken, nil))
-	wantLoc := "/p/reports/20261221-%E7%BC%96%E6%8E%92%E5%AE%9E%E5%BD%95.html"
-	if rrFileRedeem.Code != http.StatusFound || rrFileRedeem.Header().Get("Location") != wantLoc {
-		t.Fatalf("file share redeem = %d loc=%q, want %q", rrFileRedeem.Code, rrFileRedeem.Header().Get("Location"), wantLoc)
-	}
-	fileGuestCookie := cookieHeaderFrom(rrFileRedeem.Result())
-
-	// Allowed: exact escaped path & /assets/*
-	for _, p := range []string{wantLoc, "/p/reports/assets/chart.png"} {
+	// Root /s/<key>/ resolves cleanly to the single Unicode HTML file, and /s/<key>/assets/chart.png is allowed.
+	for _, p := range []string{"/s/" + fileShare.RawKey + "/", "/s/" + fileShare.RawKey + "/assets/chart.png"} {
 		req := httptest.NewRequest(http.MethodGet, "https://gateway.example.com"+p, nil)
 		req.Host = "gateway.example.com"
-		req.Header.Set("Cookie", fileGuestCookie)
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, req)
 		if rr.Code != http.StatusOK {
 			t.Fatalf("file guest allowed %s = %d", p, rr.Code)
 		}
 	}
-	// Denied: index & sibling HTML
-	for _, p := range []string{"/p/reports/", "/p/reports/other.html"} {
-		req := httptest.NewRequest(http.MethodGet, "https://gateway.example.com"+p, nil)
-		req.Host = "gateway.example.com"
-		req.Header.Set("Cookie", fileGuestCookie)
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, req)
-		if rr.Code != http.StatusForbidden {
-			t.Fatalf("file guest denied %s = %d, want 403", p, rr.Code)
-		}
+	// Sibling HTML outside the single-file share is strictly forbidden (403).
+	reqSib := httptest.NewRequest(http.MethodGet, "https://gateway.example.com/s/"+fileShare.RawKey+"/other.html", nil)
+	reqSib.Host = "gateway.example.com"
+	rrSib := httptest.NewRecorder()
+	h.ServeHTTP(rrSib, reqSib)
+	if rrSib.Code != http.StatusForbidden {
+		t.Fatalf("file guest sibling = %d, want 403", rrSib.Code)
 	}
 }

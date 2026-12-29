@@ -9,7 +9,7 @@ Always start troubleshooting with the machine-readable diagnostic command:
 ```bash
 keyway doctor           # Human-readable checks
 keyway doctor --json    # Structured JSON checks (binary, DB, daemon, port, origin)
-curl -fsS http://127.0.0.1:1314/healthz && echo ""
+curl -fsS http://127.0.0.1:1314/_/healthz && echo ""
 ```
 
 ### Inspecting Service Status & Logs
@@ -41,8 +41,8 @@ Keyway manages its own background service unit (systemd `--user` on Linux, `laun
 
 ```bash
 keyway daemon install      # Writes service unit, enables & starts daemon
-keyway daemon status       # Shows running state & /healthz
-keyway daemon restart      # Clean restart & /healthz verification
+keyway daemon status       # Shows running state & /_/healthz
+keyway daemon restart      # Clean restart & /_/healthz verification
 keyway daemon logs -f      # Tail recent / live daemon logs
 keyway daemon uninstall    # Stops & removes service unit (preserves SQLite data)
 ```
@@ -55,7 +55,7 @@ keyway daemon uninstall    # Stops & removes service unit (preserves SQLite data
 
 ### Built-In Self-Upgrade (Recommended)
 
-Checks GitHub Releases, creates a pre-upgrade SQLite backup, verifies `SHA256SUMS.txt`, atomically swaps the binary, and restarts the daemon with `/healthz` verification:
+Checks GitHub Releases, creates a pre-upgrade SQLite backup, verifies `SHA256SUMS.txt`, atomically swaps the binary, and restarts the daemon with `/_/healthz` verification:
 
 ```bash
 # Check if a newer release is available without installing
@@ -94,7 +94,7 @@ docker compose up -d
 
 ```bash
 keyway version
-curl -fsS http://127.0.0.1:1314/healthz && echo ""
+curl -fsS http://127.0.0.1:1314/_/healthz && echo ""
 ```
 
 ---
@@ -115,7 +115,7 @@ keyway token list
 keyway token revoke <token-id>
 ```
 
-**Security boundary**: Access Tokens can only authenticate proxied traffic for their allowed service(s) plus `POST /api/push/notify`. They are strictly denied access to all other admin Console `/api/*` endpoints.
+**Security boundary**: Access Tokens can only authenticate proxied traffic for their allowed service(s) plus `POST /_/api/push/notify`. They are strictly denied access to all other admin Console `/_/api/*` endpoints.
 
 Client usage:
 - HTTP header: `Authorization: Bearer kw_<token>`

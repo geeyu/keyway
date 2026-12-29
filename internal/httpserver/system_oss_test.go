@@ -58,12 +58,12 @@ func loginOwnerForSystemTest(t *testing.T, srv *Server, username, password, totp
 	h := srv.Handler()
 
 	form := url.Values{"username": {username}, "password": {password}}
-	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/_/auth/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", "http://example.com")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusFound || !strings.HasPrefix(rr.Header().Get("Location"), "/login/2fa") {
+	if rr.Code != http.StatusFound || !strings.HasPrefix(rr.Header().Get("Location"), "/_/auth/2fa") {
 		t.Fatalf("login step 1 = %d loc=%q", rr.Code, rr.Header().Get("Location"))
 	}
 	pendCookie := cookieHeaderFrom(rr.Result())
@@ -73,13 +73,13 @@ func loginOwnerForSystemTest(t *testing.T, srv *Server, username, password, totp
 		t.Fatal(err)
 	}
 	form2 := url.Values{"code": {code}}
-	req2 := httptest.NewRequest(http.MethodPost, "/login/2fa", strings.NewReader(form2.Encode()))
+	req2 := httptest.NewRequest(http.MethodPost, "/_/auth/2fa", strings.NewReader(form2.Encode()))
 	req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req2.Header.Set("Cookie", pendCookie)
 	req2.Header.Set("Origin", "http://example.com")
 	rr2 := httptest.NewRecorder()
 	h.ServeHTTP(rr2, req2)
-	if rr2.Code != http.StatusFound || rr2.Header().Get("Location") != "/" {
+	if rr2.Code != http.StatusFound || rr2.Header().Get("Location") != "/_/" {
 		t.Fatalf("login step 2 = %d loc=%q body=%s", rr2.Code, rr2.Header().Get("Location"), rr2.Body.String())
 	}
 	return cookieHeaderFrom(rr2.Result())
@@ -90,8 +90,8 @@ func TestSystemOSSEndpointsRequireAuth(t *testing.T) {
 	h := srv.Handler()
 
 	for _, path := range []string{
-		"/api/system/qr?url=https://gateway.example.com/",
-		"/api/system/update-check",
+		"/_/api/system/qr?url=https://gateway.example.com/",
+		"/_/api/system/update-check",
 	} {
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, nil))
@@ -106,7 +106,7 @@ func TestSystemQR(t *testing.T) {
 	h := srv.Handler()
 
 	// Valid explicit URL returns 200 with PNG headers, magic bytes, and 256x256 dimensions.
-	req := httptest.NewRequest(http.MethodGet, "/api/system/qr?url="+url.QueryEscape("https://gateway.example.com/"), nil)
+	req := httptest.NewRequest(http.MethodGet, "/_/api/system/qr?url="+url.QueryEscape("https://gateway.example.com/"), nil)
 	req.Header.Set("Cookie", cookie)
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
@@ -136,7 +136,7 @@ func TestSystemQR(t *testing.T) {
 	}
 
 	// Empty ?url= falls back to current request origin when PublicOrigin is unset.
-	reqFallback := httptest.NewRequest(http.MethodGet, "http://gateway.local:1314/api/system/qr", nil)
+	reqFallback := httptest.NewRequest(http.MethodGet, "http://gateway.local:1314/_/api/system/qr", nil)
 	reqFallback.Header.Set("Cookie", cookie)
 	rrFallback := httptest.NewRecorder()
 	h.ServeHTTP(rrFallback, reqFallback)
@@ -152,7 +152,7 @@ func TestSystemQR(t *testing.T) {
 	if err := srv.Reload(); err != nil {
 		t.Fatal(err)
 	}
-	reqPub := httptest.NewRequest(http.MethodGet, "/api/system/qr", nil)
+	reqPub := httptest.NewRequest(http.MethodGet, "/_/api/system/qr", nil)
 	reqPub.Header.Set("Cookie", cookie)
 	rrPub := httptest.NewRecorder()
 	h.ServeHTTP(rrPub, reqPub)
@@ -170,7 +170,7 @@ func TestSystemQR(t *testing.T) {
 		"https://gateway.example.com/" + strings.Repeat("a", 500),
 	}
 	for _, bad := range badURLs {
-		reqBad := httptest.NewRequest(http.MethodGet, "/api/system/qr?url="+url.QueryEscape(bad), nil)
+		reqBad := httptest.NewRequest(http.MethodGet, "/_/api/system/qr?url="+url.QueryEscape(bad), nil)
 		reqBad.Header.Set("Cookie", cookie)
 		rrBad := httptest.NewRecorder()
 		h.ServeHTTP(rrBad, reqBad)
@@ -180,7 +180,7 @@ func TestSystemQR(t *testing.T) {
 	}
 
 	// Non-GET method must be rejected with 405.
-	reqPost := httptest.NewRequest(http.MethodPost, "/api/system/qr", nil)
+	reqPost := httptest.NewRequest(http.MethodPost, "/_/api/system/qr", nil)
 	reqPost.Header.Set("Cookie", cookie)
 	reqPost.Header.Set("Origin", "http://example.com")
 	rrPost := httptest.NewRecorder()
@@ -205,7 +205,7 @@ func TestSystemUpdateCheck(t *testing.T) {
 			Version:        "v1.1.0",
 			UpdateCheckURL: upstream.URL,
 		})
-		req := httptest.NewRequest(http.MethodGet, "/api/system/update-check", nil)
+		req := httptest.NewRequest(http.MethodGet, "/_/api/system/update-check", nil)
 		req.Header.Set("Cookie", cookie)
 		rr := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rr, req)
@@ -249,7 +249,7 @@ func TestSystemUpdateCheck(t *testing.T) {
 			Version:        "v1.1.0",
 			UpdateCheckURL: upstream.URL,
 		})
-		req := httptest.NewRequest(http.MethodGet, "/api/system/update-check", nil)
+		req := httptest.NewRequest(http.MethodGet, "/_/api/system/update-check", nil)
 		req.Header.Set("Cookie", cookie)
 		rr := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rr, req)
@@ -279,7 +279,7 @@ func TestSystemUpdateCheck(t *testing.T) {
 			Version:        "v1.1.0",
 			UpdateCheckURL: upstream.URL,
 		})
-		req := httptest.NewRequest(http.MethodGet, "/api/system/update-check", nil)
+		req := httptest.NewRequest(http.MethodGet, "/_/api/system/update-check", nil)
 		req.Header.Set("Cookie", cookie)
 		rr := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rr, req)
@@ -305,7 +305,7 @@ func TestSystemUpdateCheck(t *testing.T) {
 			Version:        "v1.1.0",
 			UpdateCheckURL: closedURL,
 		})
-		req := httptest.NewRequest(http.MethodGet, "/api/system/update-check", nil)
+		req := httptest.NewRequest(http.MethodGet, "/_/api/system/update-check", nil)
 		req.Header.Set("Cookie", cookie)
 		rr := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rr, req)

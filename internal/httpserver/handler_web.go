@@ -8,10 +8,46 @@ import (
 	"github.com/geeyu/keyway/internal/web"
 )
 
+// handleConsole serves the Keyway System Console UI under /_/ (the gateway control plane).
+func (s *Server) handleConsole(w http.ResponseWriter, r *http.Request) {
+	snap := s.router.Snapshot()
+	if snap.Owner == nil {
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/setup", http.StatusFound)
+		return
+	}
+	if r.URL.Path != domain.SystemPrefix+"/" {
+		setGatewaySecurityHeaders(w)
+		s.web.RenderNotFound(w, http.StatusNotFound, snap.Settings.SiteTitle)
+		return
+	}
+	sess := s.currentSession(r)
+	if !sess.Valid {
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/login", http.StatusFound)
+		return
+	}
+	s.maybeRefreshSession(w, r, sess)
+	svcs := snap.Services
+	if svcs == nil {
+		svcs = []domain.Service{}
+	}
+	setGatewaySecurityHeaders(w)
+	s.web.RenderConsole(w, http.StatusOK, web.ConsoleBootData{
+		SiteTitle:  snap.Settings.SiteTitle,
+		Username:   snap.Owner.Username,
+		Version:    s.opts.Version,
+		Port:       s.opts.ListenPort,
+		LANOrigins: sysports.DetectLANOrigins(s.opts.ListenPort),
+		Services:   svcs,
+		Health:     s.health.Snapshot(),
+		Stats:      s.stats.Snapshot(),
+		Settings:   snap.Settings,
+	})
+}
+
 func (s *Server) handleRootOrFallback(w http.ResponseWriter, r *http.Request) {
 	snap := s.router.Snapshot()
 	if snap.Owner == nil {
-		http.Redirect(w, r, "/setup", http.StatusFound)
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/setup", http.StatusFound)
 		return
 	}
 
@@ -62,29 +98,8 @@ func (s *Server) handleRootOrFallback(w http.ResponseWriter, r *http.Request) {
 
 	sess := s.currentSession(r)
 	if !sess.Valid {
-		setGatewaySecurityHeaders(w)
-		s.web.RenderLogin(w, http.StatusOK, web.AuthPageData{
-			SiteTitle:   snap.Settings.SiteTitle,
-			HasPasskeys: s.hasPasskeys(),
-		})
+		http.Redirect(w, r, domain.SystemPrefix+"/auth/login", http.StatusFound)
 		return
 	}
-
-	s.maybeRefreshSession(w, r, sess)
-	svcs := snap.Services
-	if svcs == nil {
-		svcs = []domain.Service{}
-	}
-	setGatewaySecurityHeaders(w)
-	s.web.RenderConsole(w, http.StatusOK, web.ConsoleBootData{
-		SiteTitle:  snap.Settings.SiteTitle,
-		Username:   snap.Owner.Username,
-		Version:    s.opts.Version,
-		Port:       s.opts.ListenPort,
-		LANOrigins: sysports.DetectLANOrigins(s.opts.ListenPort),
-		Services:   svcs,
-		Health:     s.health.Snapshot(),
-		Stats:      s.stats.Snapshot(),
-		Settings:   snap.Settings,
-	})
+	http.Redirect(w, r, domain.SystemPrefix+"/", http.StatusFound)
 }

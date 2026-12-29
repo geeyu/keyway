@@ -70,7 +70,7 @@ keyway daemon install
 ### Verify Server Is Alive (Required)
 
 ```bash
-curl -fsS http://127.0.0.1:1314/healthz && echo ""
+curl -fsS http://127.0.0.1:1314/_/healthz && echo ""
 keyway doctor --json
 ```
 
@@ -80,10 +80,10 @@ keyway doctor --json
 
 Guide the user to initialize the owner account via **either** method:
 
-- **Browser (Recommended)**: Open `http://<host-ip>:1314/setup`, create username + password (min 8 chars), and scan the TOTP QR code.
+- **Browser (Recommended)**: Open `http://<host-ip>:1314/_/auth/setup`, create username + password (min 8 chars), and scan the TOTP QR code.
 - **Headless CLI**: Run `keyway init --username owner` (directly creates owner in SQLite; running daemon syncs automatically).
 
-> **Important reminder for the user**: Save the TOTP QR code or secret in an authenticator app (Apple Passwords, 1Password, Bitwarden, Google Authenticator) before closing `/setup`. **Never log, echo, or commit passwords, TOTP secrets, or `kw_` tokens.**
+> **Important reminder for the user**: Save the TOTP QR code or secret in an authenticator app (Apple Passwords, 1Password, Bitwarden, Google Authenticator) before closing `/_/auth/setup`. **Never log, echo, or commit passwords, TOTP secrets, or `kw_` tokens.**
 
 ---
 
@@ -112,7 +112,7 @@ Before configuring remote access, **ask the user** two questions: *(1) Are you a
 # 1. Scan active local TCP listeners (machine-readable)
 keyway ports --json
 
-# 2. Mount a service (live-syncs in <2s; accessed at /p/<slug>/ and /app/<slug>)
+# 2. Mount a service (live-syncs in <2s; accessed at /p/<slug>/ and /_/app/<slug>)
 keyway service add \
   --name "Jupyter" \
   --host 127.0.0.1 \
@@ -136,7 +136,7 @@ keyway remote status
 keyway expose 5173 --path /demo --share 1h   # private ngrok; Ctrl+C cleans up route
 ```
 
-> **Unified Sharing (`keyway share`)**: Use the single native `keyway share` command for any target — internal URL (`keyway share http://127.0.0.1:3000/page --public`), local static file/dir (`keyway share ./showcase/ --ttl 168h`, natively hosted by Keyway with zero external server), local port (`keyway share :5173 --ttl 1h`), or registered service subpath (`keyway share reports/demo/`) — plus `list`, non-destructive `check`, native Go `verify`, `revoke`, and `clean`. Running `keyway remote ...` directly on the gateway host auto-executes locally without SSH.
+> **Decoupled Sharing (`keyway share` → `/s/<key>/`)**: Share any internal URL (`keyway share http://127.0.0.1:3000/page --slug demo --permanent`), local static file/dir (`keyway share ./showcase/ --passcode auto`), local port (`keyway share :5173 --lan --writable`), or registered service subpath (`keyway share reports/demo/ --once`) directly at `/s/<key>/` without creating or mutating any `Service` row — orthogonal `network` (`public`/`lan`), `gate` (`open`/`secret`/`passcode`), `lifecycle` (`ttl`/`--permanent`/`--max-uses`), and `capability` (`readonly`/`interactive`/`realtime`), plus `list`, `check`, `verify`, `revoke`, and `clean`.
 
 Full service flags, share links, and client recipes → [../../../skills/keyway/references/client-and-mobile.md](../../../skills/keyway/references/client-and-mobile.md).
 
@@ -144,12 +144,12 @@ Full service flags, share links, and client recipes → [../../../skills/keyway/
 
 ## 5. Mobile PWA, FaceID Passkey & Web Push
 
-1. Open Keyway Console → **Me → Install App / Scan QR** on iOS Safari (or Android Chrome) → **Add to Home Screen**. Individual services can also be installed as standalone PWAs via `/app/<slug>`.
+1. Open Keyway Console → **Me → Install App / Scan QR** on iOS Safari (or Android Chrome) → **Add to Home Screen**. Individual services can also be installed as standalone PWAs via `/_/app/<slug>`.
 2. Confirm Keyway is reached over **valid HTTPS** (not self-signed, not plain HTTP) and `public_origin` matches the browser URL exactly.
 3. Enroll **Passkey (FaceID / TouchID)** in **Me → Security → Passkeys** for one-tap biometric login.
 4. Enable **Web Push** in **Me → Security → Notifications** (on iOS 16.4+, must be opened from the Home Screen PWA), then test:
    ```bash
-   keyway notify --title "Keyway Ready" --body "Push notifications active" --url "/"
+   keyway notify --title "Keyway Ready" --body "Push notifications active" --url "/_/"
    ```
 
 ---
