@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Bell, Copy, Laptop, Send, Smartphone, Terminal, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { GlassSheet } from '../components/GlassSheet';
-import { Switch } from '../components/Switch';
+import { GlassSheet } from '../components/ui/GlassSheet';
+import { Switch } from '../components/ui/Switch';
 import {
   api,
   copyText,

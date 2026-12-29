@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Fingerprint, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { GlassSheet } from '../components/GlassSheet';
+import { GlassSheet } from '../components/ui/GlassSheet';
 import { api, b64urlToBuf, bufToB64url, fmtTime, isRawIPHostname } from '../lib/api';
 import { useKeyway } from '../lib/store';
 import type { PasskeyItem } from '../lib/types';

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Copy, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { GlassSheet } from '../components/GlassSheet';
-import { SelectMenu } from '../components/SelectMenu';
-import { Switch } from '../components/Switch';
+import { GlassSheet } from '../components/ui/GlassSheet';
+import { SelectMenu } from '../components/ui/SelectMenu';
+import { Switch } from '../components/ui/Switch';
 import { api, copyText, fmtTime, publicOrigin } from '../lib/api';
 import { useKeyway } from '../lib/store';
 import type { AccessToken } from '../lib/types';

@@ -15,10 +15,10 @@ import {
   XCircle
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { GlassSheet } from '../components/GlassSheet';
-import { SelectMenu } from '../components/SelectMenu';
-import { GlassIconTile } from '../components/ServiceAvatar';
-import { SpringSegmented } from '../components/native/NativePrimitives';
+import { GlassSheet } from '../components/ui/GlassSheet';
+import { SelectMenu } from '../components/ui/SelectMenu';
+import { GlassIconTile } from '../components/service/ServiceAvatar';
+import { SpringSegmented } from '../components/ui/NativePrimitives';
 import {
   ACTION_LABELS,
   api,

@@ -19,9 +19,9 @@ import {
   Smartphone,
   Terminal
 } from 'lucide-react';
-import { KeywayMark } from '../components/KeywayMark';
-import { GlassIconTile } from '../components/ServiceAvatar';
-import { Preloader } from '../components/Spinner';
+import { KeywayMark } from '../components/layout/KeywayMark';
+import { GlassIconTile } from '../components/service/ServiceAvatar';
+import { Preloader } from '../components/ui/Spinner';
 import { api, boot, copyText } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
 import type { GlassTone } from '../lib/icons';

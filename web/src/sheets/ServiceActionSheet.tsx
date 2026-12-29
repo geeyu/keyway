@@ -12,9 +12,9 @@ import {
   Wifi
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { GlassSheet } from '../components/GlassSheet';
-import { ServiceAvatar } from '../components/ServiceAvatar';
-import { AccessModeBadge, formatLatency } from '../components/ServiceBadges';
+import { GlassSheet } from '../components/ui/GlassSheet';
+import { ServiceAvatar } from '../components/service/ServiceAvatar';
+import { AccessModeBadge, formatLatency } from '../components/service/ServiceBadges';
 import {
   api,
   copyText,

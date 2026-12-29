@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Preloader } from '../components/Spinner';
+import { Preloader } from '../components/ui/Spinner';
 import {
   ChevronLeft,
   ChevronRight,
@@ -12,7 +12,7 @@ import {
   X
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { GlassIconTile } from '../components/ServiceAvatar';
+import { GlassIconTile } from '../components/service/ServiceAvatar';
 import { triggerHaptic } from '../lib/haptics';
 import {
   InsetGroup,
@@ -22,7 +22,7 @@ import {
   SpringSegmented,
   SwipeActionRow,
   type SwipeAction
-} from '../components/native/NativePrimitives';
+} from '../components/ui/NativePrimitives';
 import type { NativeModuleProps } from './types';
 
 interface ReportMeta {

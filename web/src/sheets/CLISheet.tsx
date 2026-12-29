@@ -1,5 +1,5 @@
 import { Copy } from 'lucide-react';
-import { GlassSheet } from '../components/GlassSheet';
+import { GlassSheet } from '../components/ui/GlassSheet';
 import { copyText } from '../lib/api';
 
 const BLOCKS = [

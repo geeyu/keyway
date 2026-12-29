@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { GlassSheet } from '../components/GlassSheet';
+import { GlassSheet } from '../components/ui/GlassSheet';
 import { api } from '../lib/api';
 
 export function PasswordSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {

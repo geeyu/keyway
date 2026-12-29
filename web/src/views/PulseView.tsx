@@ -8,9 +8,9 @@ import {
   Zap,
   type LucideIcon
 } from 'lucide-react';
-import { GlassIconTile, ServiceAvatar } from '../components/ServiceAvatar';
-import { AccessModeBadge } from '../components/ServiceBadges';
-import { Sparkline } from '../components/Sparkline';
+import { GlassIconTile, ServiceAvatar } from '../components/service/ServiceAvatar';
+import { AccessModeBadge } from '../components/service/ServiceBadges';
+import { Sparkline } from '../components/ui/Sparkline';
 import { boot, fmtBytes, fmtDuration, fmtNum, serviceAccessMode } from '../lib/api';
 import type { GlassTone } from '../lib/icons';
 import { useGatewayData, useNavigation, useOverlayActions, useTelemetry } from '../lib/store';

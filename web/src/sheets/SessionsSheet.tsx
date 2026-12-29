@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Laptop, LogOut, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
-import { GlassSheet } from '../components/GlassSheet';
+import { GlassSheet } from '../components/ui/GlassSheet';
 import { api, fmtTime } from '../lib/api';
 import { useKeyway } from '../lib/store';
 import type { UserSession } from '../lib/types';

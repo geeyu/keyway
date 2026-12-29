@@ -1,30 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ChevronRight,
-  Copy,
-  ExternalLink,
-  Globe,
   LayoutGrid,
   List,
-  MoreHorizontal,
   Plus,
-  Radar,
   RefreshCw,
   Share2,
-  SlidersHorizontal,
-  Smartphone,
-  Sparkles,
-  X
+  SlidersHorizontal
 } from 'lucide-react';
+import { ServiceAvatar } from '../components/service/ServiceAvatar';
+import { AccessModeBadge, HealthStatusBadge } from '../components/service/ServiceBadges';
+import { ServiceCard } from '../components/service/ServiceCard';
+import { EmptyHero, FirstRunOnboardingCard } from '../components/service/ServiceOnboarding';
+import { ServiceRouteTable } from '../components/service/ServiceRouteTable';
 import {
-  api,
-  boot,
-  copyText,
-  publicOrigin,
-  serviceAccessMode,
-  servicePreferredURL,
-  serviceProxyURL
-} from '../lib/api';
+  InsetGroup,
+  SpringSegmented,
+  SwipeActionRow,
+  type SwipeAction
+} from '../components/ui/NativePrimitives';
+import { boot, publicOrigin, serviceAccessMode, serviceProxyURL } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
 import { accessModeMeta } from '../lib/icons';
 import {
@@ -34,15 +29,7 @@ import {
   useSearch,
   useTelemetry
 } from '../lib/store';
-import type { HealthState, ListeningPort, Service } from '../lib/types';
-import {
-  InsetGroup,
-  SpringSegmented,
-  SwipeActionRow,
-  type SwipeAction
-} from '../components/native/NativePrimitives';
-import { ServiceAvatar } from '../components/ServiceAvatar';
-import { AccessModeBadge, HealthStatusBadge } from '../components/ServiceBadges';
+import type { Service } from '../lib/types';
 
 type ViewMode = 'grid' | 'table';
 
@@ -51,9 +38,8 @@ const ONBOARDING_STORAGE_KEY = 'keyway:onboarding-v1';
 /**
  * Keyway v4.0 Precision Gateway Command Deck:
  * - Above-the-fold Hero Lifeline Header + sole high-contrast Cobalt CTA ("添加应用")
- * - Dual-View Desktop Mode: Compact Unified Grid (all 8 services above the fold, zero 1-card orphan rows)
- *   + Precision Route Table (aligned paths, targets, access mode, latency, quick actions)
- * - Semantic buttons (zero <article role="link">), >=28px desktop / >=44px mobile interactive targets.
+ * - Dual-View Desktop Mode: Compact Unified Grid + Precision Route Table
+ * - Semantic buttons, >=28px desktop / >=44px mobile interactive targets.
  */
 export function AppsView() {
   const { services, settings } = useGatewayData();
@@ -140,12 +126,11 @@ export function AppsView() {
   }, [services, searchQuery, category]);
 
   const hasFilter = Boolean(searchQuery.trim() || category);
-  // Show unified above-the-fold grid when viewing <= 12 items (eliminates lonely 1-card rows)
   const useUnifiedGrid = !category && flatList.length <= 12;
 
   return (
     <div className="mx-auto w-full max-w-[var(--size-container-max)] px-4 pt-3 pb-2 lg:px-0 lg:pt-0 lg:pb-0">
-      {/* Desktop Hero Command Deck (Single Focal Anchor) */}
+      {/* Desktop Hero Command Deck */}
       <section className="kw-surface mb-5 hidden items-center justify-between gap-4 rounded-[var(--radius-lg)] px-5 py-4 lg:flex">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -224,7 +209,7 @@ export function AppsView() {
         </div>
       </section>
 
-      {/* Filter & Dual-View Toolbar (Single-row Liquid Glass Pill Rail on both mobile & desktop) */}
+      {/* Filter & Dual-View Toolbar */}
       {total > 0 && (
         <div className="mb-4 flex items-center justify-between gap-3 lg:mb-5">
           {categories.length > 1 ? (
@@ -312,7 +297,7 @@ export function AppsView() {
         </div>
       ) : (
         <>
-          {/* Mobile (< lg): Native Inset Grouped List with Left-Swipe Actions & 44px+ Touch Targets */}
+          {/* Mobile (< lg): Native Inset Grouped List */}
           <div className="lg:hidden">
             {grouped.map((group) => (
               <InsetGroup
@@ -378,113 +363,17 @@ export function AppsView() {
             </p>
           </div>
 
-          {/* Desktop (>= lg): Precision Unified Above-the-Fold Grid OR Precision Route Table */}
+          {/* Desktop (>= lg): Unified Grid OR Precision Route Table */}
           <div className="hidden lg:block">
             {viewMode === 'table' ? (
-              <div className="kw-surface overflow-x-auto rounded-[var(--radius-lg)]">
-                <table className="kw-table">
-                  <thead>
-                    <tr>
-                      <th>服务</th>
-                      <th>网关路径</th>
-                      <th>后端目标</th>
-                      <th>分类</th>
-                      <th>访问策略</th>
-                      <th>状态延迟</th>
-                      <th className="text-right">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {flatList.map((svc) => {
-                      const h = health[svc.id];
-                      const mode = serviceAccessMode(svc);
-                      const proxyPath = serviceProxyURL(svc);
-                      const preferredURL = servicePreferredURL(svc, settings);
-                      return (
-                        <tr key={svc.id}>
-                          <td>
-                            <button
-                              type="button"
-                              onClick={() => openApp(svc)}
-                              className="flex min-w-0 max-w-xs cursor-pointer items-center gap-2.5 text-left"
-                            >
-                              <ServiceAvatar svc={svc} size="xs" />
-                              <span className="truncate font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-primary)]">
-                                {svc.name}
-                              </span>
-                            </button>
-                          </td>
-                          <td className="font-mono text-xs text-[var(--color-text-secondary)]">
-                            {proxyPath}
-                          </td>
-                          <td className="font-mono text-xs text-[var(--color-text-muted)] tabular">
-                            {svc.scheme === 'static'
-                              ? `static · ${svc.backend_path || '/'}`
-                              : `${svc.host}:${svc.port}`}
-                          </td>
-                          <td className="kw-text-meta text-[var(--color-text-secondary)]">
-                            {svc.category || '未分类'}
-                          </td>
-                          <td>
-                            <AccessModeBadge mode={mode} />
-                          </td>
-                          <td>
-                            <HealthStatusBadge health={h} compact />
-                          </td>
-                          <td>
-                            <div className="flex items-center justify-end gap-1">
-                              <button
-                                type="button"
-                                onClick={() => openApp(svc)}
-                                className="kw-btn-sec h-8 rounded-full px-3 text-xs"
-                              >
-                                打开
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void copyText(preferredURL, `已复制 ${svc.name} 链接`)}
-                                aria-label={`复制 ${svc.name} 链接`}
-                                title="复制访问链接"
-                                className="kw-btn-ghost h-8 w-8 rounded-full"
-                              >
-                                <Copy className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openShare(svc)}
-                                aria-label={`对外分享 ${svc.name}`}
-                                title="对外分享 /s/"
-                                className="kw-btn-ghost h-8 w-8 rounded-full"
-                              >
-                                <Share2 className="h-3.5 w-3.5" />
-                              </button>
-                              <a
-                                href={proxyPath}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label={`在新标签页打开 ${svc.name}`}
-                                title="新标签页打开"
-                                className="kw-btn-ghost h-8 w-8 rounded-full"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() => setActionSvc(svc)}
-                                aria-label={`${svc.name} 更多操作`}
-                                title="更多管理"
-                                className="kw-btn-ghost h-8 w-8 rounded-full"
-                              >
-                                <MoreHorizontal className="h-4 w-4" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <ServiceRouteTable
+                services={flatList}
+                health={health}
+                settings={settings}
+                onOpen={openApp}
+                onShare={openShare}
+                onMore={setActionSvc}
+              />
             ) : useUnifiedGrid ? (
               <div className="kw-apps-grid">
                 {flatList.map((svc) => (
@@ -533,313 +422,6 @@ export function AppsView() {
           </div>
         </>
       )}
-    </div>
-  );
-}
-
-function ServiceCard({
-  svc,
-  health,
-  settings,
-  onOpen,
-  onShare,
-  onMore
-}: {
-  svc: Service;
-  health?: HealthState;
-  settings: { public_origin?: string };
-  onOpen: () => void;
-  onShare: () => void;
-  onMore: () => void;
-}) {
-  const holdTimer = useRef<number | null>(null);
-  const longPressed = useRef(false);
-
-  const mode = serviceAccessMode(svc);
-  const proxyPath = serviceProxyURL(svc);
-  const preferredURL = servicePreferredURL(svc, settings);
-
-  const startHold = () => {
-    longPressed.current = false;
-    holdTimer.current = window.setTimeout(() => {
-      longPressed.current = true;
-      triggerHaptic('medium');
-      onMore();
-    }, 460);
-  };
-
-  const cancelHold = () => {
-    if (holdTimer.current !== null) {
-      clearTimeout(holdTimer.current);
-      holdTimer.current = null;
-    }
-  };
-
-  const handleOpen = () => {
-    if (longPressed.current) {
-      longPressed.current = false;
-      return;
-    }
-    onOpen();
-  };
-
-  return (
-    <article
-      onContextMenu={(e) => {
-        e.preventDefault();
-        onMore();
-      }}
-      className="kw-card-interactive group relative flex flex-col justify-between rounded-[var(--radius-md)] p-4"
-    >
-      {/* Top Row: Full-width Semantic Open Button (zero right-side icons competing with service name & path) */}
-      <button
-        type="button"
-        onTouchStart={startHold}
-        onTouchEnd={cancelHold}
-        onTouchMove={cancelHold}
-        onTouchCancel={cancelHold}
-        onClick={handleOpen}
-        aria-label={`打开应用 ${svc.name}`}
-        className="kw-stretched-trigger flex w-full min-w-0 cursor-pointer items-center gap-3 text-left"
-      >
-        <ServiceAvatar svc={svc} size="md" />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold tracking-tight text-[var(--color-text-primary)] transition-colors group-hover:text-[var(--color-accent-primary)]">
-            {svc.name}
-          </div>
-          <div className="mt-0.5 truncate font-mono text-xs text-[var(--color-text-muted)]">
-            {proxyPath}
-          </div>
-        </div>
-      </button>
-
-      {/* Description: Uniform 2-line block prevents awkward single-line truncation */}
-      <p className="kw-card-desc mt-3 kw-text-meta text-[var(--color-text-secondary)]">
-        {svc.description ||
-          (svc.scheme === 'static' ? `静态托管 · ${svc.backend_path || '/'}` : `${svc.host}:${svc.port}`)}
-      </p>
-
-      {/* Footer: Left = Status + Access Strategy, Right = Always-accessible Copy & More */}
-      <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[var(--color-border-subtle)] pt-3">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <HealthStatusBadge health={health} compact />
-          <AccessModeBadge mode={mode} size="xs" />
-        </div>
-
-        <div className="relative z-10 flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => void copyText(preferredURL, `已复制 ${svc.name} 链接`)}
-            aria-label={`复制 ${svc.name} 访问地址`}
-            title="复制访问链接"
-            className="kw-btn-ghost h-8 w-8 rounded-full opacity-75 transition-opacity group-hover:opacity-100"
-          >
-            <Copy className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onShare}
-            aria-label={`对外分享 ${svc.name}`}
-            title="对外分享 /s/"
-            className="kw-btn-ghost h-8 w-8 rounded-full opacity-75 transition-opacity group-hover:opacity-100"
-          >
-            <Share2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onMore}
-            aria-label={`${svc.name} 更多操作`}
-            title="服务管理"
-            className="kw-btn-ghost h-8 w-8 rounded-full opacity-80 transition-opacity group-hover:opacity-100"
-          >
-            <MoreHorizontal className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function FirstRunOnboardingCard({
-  onAddService,
-  onOpenInstall,
-  onDismiss
-}: {
-  onAddService: () => void;
-  onOpenInstall: () => void;
-  onDismiss: () => void;
-}) {
-  return (
-    <section
-      aria-label="快速上手引导"
-      className="kw-surface rounded-[var(--radius-lg)] p-5 lg:p-6"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-accent-primary-soft)] text-[var(--color-accent-primary)]">
-            <Sparkles className="h-4 w-4" />
-          </span>
-          <h2 className="text-base font-semibold tracking-tight text-[var(--color-text-primary)]">
-            欢迎使用 Keyway · 3 步快速上手
-          </h2>
-        </div>
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="收起新手引导"
-          title="不再显示"
-          className="kw-btn-ghost h-8 w-8 shrink-0 rounded-full text-[var(--color-text-muted)]"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-
-      <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
-        {/* Step 1 */}
-        <div className="flex flex-col justify-between gap-3.5 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)]/75 p-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-primary)] text-xs font-semibold text-[var(--color-text-on-accent)] tabular">
-                1
-              </span>
-              <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                挂载第一个服务
-              </h3>
-            </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-text-secondary)]">
-              自动扫描本机监听端口或手动填写内网地址，即刻纳入统一网关保护。
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onAddService}
-            className="kw-btn-primary h-9 w-full rounded-full px-3.5 text-xs sm:w-auto sm:self-start"
-          >
-            <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
-            <span>添加应用 / 扫描本机端口</span>
-          </button>
-        </div>
-
-        {/* Step 2 */}
-        <div className="flex flex-col justify-between gap-3.5 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)]/75 p-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-subtle)] text-xs font-semibold text-[var(--color-text-primary)] tabular">
-                2
-              </span>
-              <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                配置远程访问（无公网也能用）
-              </h3>
-            </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-text-secondary)]">
-              内网直连 / Tailscale Serve 自动 HTTPS / 节点小宝 / Cloudflare Tunnel
-            </p>
-          </div>
-          <div className="inline-flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]">
-            <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-primary)]" />
-            <span>可在「我的 → 网关与域名设置」中随时调整</span>
-          </div>
-        </div>
-
-        {/* Step 3 */}
-        <div className="flex flex-col justify-between gap-3.5 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)]/75 p-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--color-bg-subtle)] text-xs font-semibold text-[var(--color-text-primary)] tabular">
-                3
-              </span>
-              <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                装到手机桌面
-              </h3>
-            </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-text-secondary)]">
-              手机扫码即可打开，添加到主屏幕后支持全屏运行与系统推送通知。
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenInstall}
-            className="kw-btn-sec h-9 w-full rounded-full px-3.5 text-xs sm:w-auto sm:self-start"
-          >
-            <Smartphone className="h-3.5 w-3.5" />
-            <span>扫码装到手机</span>
-          </button>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function EmptyHero({ onOpenEditor }: { onOpenEditor: (preset?: Partial<Service>) => void }) {
-  const [ports, setPorts] = useState<ListeningPort[]>([]);
-
-  useEffect(() => {
-    api<{ ports?: ListeningPort[] }>('/_/api/system/ports')
-      .then((res) => setPorts((res.ports || []).filter((p) => !p.registered).slice(0, 6)))
-      .catch(() => setPorts([]));
-  }, []);
-
-  return (
-    <div className="kw-surface rounded-[var(--radius-lg)] p-6">
-      <div className="max-w-xl">
-        <h2 className="text-base font-semibold tracking-tight text-[var(--color-text-primary)]">
-          接入你的第一个本地或内网服务
-        </h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-[var(--color-text-secondary)]">
-          输入端口号或粘贴内网地址即可经由网关安全访问，支持统一身份鉴权、临时访客分享与系统推送。
-        </p>
-
-        {ports.length > 0 && (
-          <div className="mt-4 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-text-muted)]">
-              <Radar className="h-3.5 w-3.5 text-[var(--color-accent-primary)]" />
-              <span>检测到运行中的端口，点击直接带入</span>
-            </div>
-            <div
-              className={`no-scrollbar flex flex-nowrap gap-2 overflow-x-auto py-0.5 ${
-                ports.length > 3 ? 'kw-scroll-mask-x pr-6' : ''
-              }`}
-            >
-              {ports.map((p) => (
-                <button
-                  key={`${p.host}:${p.port}`}
-                  type="button"
-                  onClick={() =>
-                    onOpenEditor({
-                      name: p.suggested_name || p.process || `服务 ${p.port}`,
-                      host: p.host && p.host !== '0.0.0.0' && p.host !== '::' ? p.host : '127.0.0.1',
-                      port: p.port,
-                      websocket: true,
-                      access_mode: 'private'
-                    })
-                  }
-                  className="kw-btn-sec h-9 shrink-0 rounded-full px-3.5 kw-text-meta"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                  <span className="font-mono font-semibold">:{p.port}</span>
-                  {(p.suggested_name || p.process) && (
-                    <span className="text-[var(--color-text-secondary)]">
-                      {(p.suggested_name || p.process || '')
-                        .replace(/\uFFFD/g, '')
-                        .replace(/\s*\(\d+\)\s*$/, '')
-                        .trim()}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={() => onOpenEditor({ host: '127.0.0.1', websocket: true, access_mode: 'private' })}
-          className="kw-btn-primary mt-5 h-10 rounded-full px-5 text-sm"
-        >
-          <Plus className="h-4 w-4" strokeWidth={2.2} />
-          <span>添加第一个应用</span>
-        </button>
-      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Database, Download, FileJson } from 'lucide-react';
-import { GlassSheet } from '../components/GlassSheet';
+import { GlassSheet } from '../components/ui/GlassSheet';
 import { api, boot, fmtBytes, fmtNum } from '../lib/api';
 import type { DBStats } from '../lib/types';
 

@@ -1,10 +1,10 @@
 import { useRef } from 'react';
 import { Copy, ExternalLink, Pencil, Share2, Smartphone } from 'lucide-react';
 import type { Service } from '../lib/types';
-import { GlassSheet } from '../components/GlassSheet';
-import { ServiceAvatar } from '../components/ServiceAvatar';
-import { AccessModeBadge, HealthStatusBadge } from '../components/ServiceBadges';
-import { Sparkline } from '../components/Sparkline';
+import { GlassSheet } from '../components/ui/GlassSheet';
+import { ServiceAvatar } from '../components/service/ServiceAvatar';
+import { AccessModeBadge, HealthStatusBadge } from '../components/service/ServiceBadges';
+import { Sparkline } from '../components/ui/Sparkline';
 import {
   copyText,
   fmtRate,

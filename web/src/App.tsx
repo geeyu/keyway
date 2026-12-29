@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { MotionConfig } from 'motion/react';
 import { Toaster } from 'sonner';
-import { AmbientBackdrop } from './components/AmbientBackdrop';
-import { AppWorkspaceView } from './components/AppWorkspaceView';
-import { DesktopSidebar } from './components/DesktopSidebar';
-import { MobileHeader } from './components/MobileHeader';
-import { MobileTabBar } from './components/MobileTabBar';
-import { TopBar } from './components/TopBar';
+import { AmbientBackdrop } from './components/layout/AmbientBackdrop';
+import { AppWorkspaceView } from './views/AppWorkspaceView';
+import { DesktopSidebar } from './components/layout/DesktopSidebar';
+import { MobileHeader } from './components/layout/MobileHeader';
+import { MobileTabBar } from './components/layout/MobileTabBar';
+import { TopBar } from './components/layout/TopBar';
 import { KeywayProvider, useNavigation, useOverlayState } from './lib/store';
 import { AppsView } from './views/AppsView';
 
@@ -18,10 +18,10 @@ const MeView = lazy(() => import('./views/MeView').then((m) => ({ default: m.MeV
 
 // On-demand lazy loading for off-screen modals & sheets (zero cost on first paint)
 const CommandPalette = lazy(() =>
-  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+  import('./components/layout/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 );
 const ConfirmSheet = lazy(() =>
-  import('./components/ConfirmSheet').then((m) => ({ default: m.ConfirmSheet }))
+  import('./components/ui/ConfirmSheet').then((m) => ({ default: m.ConfirmSheet }))
 );
 const InstallPWASheet = lazy(() =>
   import('./sheets/InstallPWASheet').then((m) => ({ default: m.InstallPWASheet }))

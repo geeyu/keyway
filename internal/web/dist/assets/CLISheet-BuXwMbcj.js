@@ -1,0 +1,10 @@
+import{j as e}from"./react-vendor-DzCZKOD9.js";import{G as r}from"./GlassSheet-BQc3oGyw.js";import{c as o}from"./index-CmBHMIpv.js";import{af as l}from"./icons-vendor-uPtKoE2k.js";import"./motion-vendor-D3Vqaf_Y.js";const d=[{label:"对外分享任意内网链接 / 本地文件 / 服务子路径（/s/<key>/ 独立代理）",cmd:`keyway share http://127.0.0.1:8899/report/ --ttl 7d --passcode auto
+keyway share ./dist/ --slug demo-preview --permanent
+keyway share docs/guide/ --lan --readonly
+keyway share ls && keyway share clean`},{label:"向手机发送原生系统推送通知（替代 Bark）",cmd:`keyway remote notify --title "构建完成" --body "点击直达服务" --url "/_/"
+curl -X POST https://gateway.example.com/_/api/push/notify \\
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \\
+  -d '{"title":"任务完成","body":"全部测试通过","url":"/_/"}'`},{label:"Mac 本机服务一键共享到公网（私有 ngrok）",cmd:`keyway expose 5173 --path /demo --access public
+keyway expose 3000 --path /preview --share 1h`},{label:"宿主机直接注册反代或本地静态托管服务",cmd:`keyway service add --name "My App" --port 8080 --path /myapp --access lan
+keyway service add --name "Docs" --static /var/www/docs --path /docs --access public`},{label:"应急重置密码或两步验证",cmd:`keyway passwd
+keyway 2fa-reset`}];function m({open:s,onOpenChange:t}){return e.jsx(r,{open:s,onOpenChange:t,title:"CLI 运维速查",subtitle:"在 Mac 或宿主机终端运行即可实时热同步",children:e.jsx("div",{className:"space-y-3",children:d.map(a=>e.jsxs("div",{className:"overflow-hidden rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-surface)]",children:[e.jsxs("div",{className:"flex items-center justify-between gap-2 border-b border-[var(--t-border-subtle)] px-3.5 py-2",children:[e.jsx("span",{className:"text-xs font-medium text-[var(--t-text-secondary)]",children:a.label}),e.jsxs("button",{type:"button",onClick:()=>void o(a.cmd,"已复制命令"),className:"kw-btn-ghost h-7 shrink-0 px-2 text-xs",children:[e.jsx(l,{className:"h-3 w-3"}),e.jsx("span",{children:"复制"})]})]}),e.jsx("pre",{className:"overflow-x-auto bg-[var(--t-bg-subtle)] p-3.5 font-mono text-xs leading-relaxed text-[var(--t-text-primary)]",children:a.cmd})]},a.label))})})}export{m as CLISheet};

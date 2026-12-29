@@ -5,24 +5,40 @@ Keyway is a **single-owner, self-hosted, SQLite-backed** authenticated reverse p
 ## Directory Layout & One-Way Dependencies
 
 ```text
-cmd/keyway/            CLI entrypoint (serve / init / passwd / 2fa-reset / service /
-                       token / ports / doctor / daemon / upgrade / remote / expose / version)
+cmd/keyway/            CLI entrypoint split by command domain:
+                         main.go (dispatch), serve.go, tls.go, account.go (init/passwd/2fa-reset),
+                         service.go, share.go + share_manage.go + share_probe.go,
+                         token.go, tools.go (ports/notify), remote.go, expose.go,
+                         doctor.go, daemon.go + daemon_templates.go, upgrade.go
 internal/
-  domain/              Pure domain models, validation rules, passcode generator, and sentinel errors (zero internal deps)
+  domain/              Pure domain models & validation split by subdomain (models.go, network.go,
+                         service.go, share.go, share_path.go, passcode.go; zero internal deps)
   version/             Canonical Semver + git-describe tag parser/comparator shared by CLI upgrade & UI update-check
-  storage/             Single persistence layer (SQLite WAL read/write pool split, off-lock slow validation, migrations & backup)
-  auth/                Authenticator (bcrypt, Session/Pending/Setup/Share cookies, WebAuthn Passkeys, TOTP anti-replay, rate limit, CSRF)
+  storage/             Single persistence layer (sqlite.go WAL read/write pools, migrations.go,
+                         and per-entity repos: owner/services/shares/sessions/passkeys/push/tokens/audit/settings/backup)
+  auth/                Authenticator split by concern (auth.go, cookies.go, request.go, totp.go, rate.go)
   router/              Lock-free immutable routing table via atomic.Pointer[Snapshot]
-  health/              Active backend health prober (serialized ProbeAll, TCP/HTTP over SSRF-safe dialer, pruned favicon cache)
+  health/              Active backend health prober (prober.go) + SSRF-safe favicon cache (favicon.go)
   stats/               Lock-free runtime counters (HTTP + WebSocket/SSE, bounded __shares__ bucket)
-  proxy/               Reverse proxy engine (SSRF-safe dialer, self-loop guard, sync.Pool buffers, credential stripping, safe HTML injection)
+  proxy/               Reverse proxy engine (proxy.go, dialer.go, rewrite.go, bwlimit.go)
   push/                Web Push VAPID sender & subscription manager
   sysports/            Local listening port & LAN/mesh origin discovery
-  httpserver/          HTTP handlers split by domain + lifecycle-managed background goroutines & instant SSE shutdown
-  web/                 Single //go:embed entrypoint serving embedded assets + Vite bundle + bounded icon PNG cache
+  httpserver/          HTTP server, middleware & handlers split 1:1 by resource and control/data plane
+                         (server.go, middleware.go, handler_setup.go, handler_auth.go, handler_passkey.go,
+                          handler_sessions.go, handler_services.go, handler_shares_api.go, handler_shares_proxy.go,
+                          handler_tokens.go, handler_telemetry.go, handler_settings.go, handler_push.go,
+                          handler_backup.go, handler_proxy.go, handler_static.go, handler_app.go,
+                          handler_sse.go, handler_web.go, handler_system.go)
+  web/                 Single //go:embed entrypoint (web.go, pages.go, pwa.go, appicon.go, appicon_sdf.go)
     assets/            Auth/setup/error/App-Shell templates, tokens.css, auth.css, app_shell.css
     dist/              Compiled frontend bundle from web/ (committed for zero-Node `go build`)
 web/                   React + TypeScript + Vite console source & W3C DTCG design tokens
+  src/components/      UI components grouped by domain: layout/, ui/, service/, share/
+  src/views/           Top-level views & keep-alive workspace (AppsView, SharesView, PulseView, LogsView, MeView, AppWorkspaceView)
+  src/sheets/          Modal & drawer flows (including service-editor/ subpanels)
+  src/native-apps/     Built-in native app adapters (Shipit, PM2, Reports)
+  src/lib/             Pure API client, types, share helpers, haptics, icon metadata & context store
+  src/styles/          Design tokens & global CSS
 skills/keyway/         Distributable AI Agent Skill + operational references
 .agents/skills/keyway/ Workspace mirror of skills/keyway/SKILL.md
 scripts/               install.sh (one-line installer) & check-redaction.mjs (privacy guard)

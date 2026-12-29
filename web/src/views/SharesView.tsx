@@ -19,14 +19,14 @@ import {
   X
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { GlassSheet } from '../components/GlassSheet';
-import { GlassIconTile, ServiceAvatar } from '../components/ServiceAvatar';
+import { ShareInspectSheet } from '../components/share/ShareInspectSheet';
+import { ShareLeadIcon } from '../components/share/ShareLeadIcon';
 import {
   InsetGroup,
   SpringSegmented,
   SwipeActionRow,
   type SwipeAction
-} from '../components/native/NativePrimitives';
+} from '../components/ui/NativePrimitives';
 import { api, copyText, lanOrigin, publicOrigin } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
 import {
@@ -235,7 +235,7 @@ export function SharesView() {
 
   return (
     <div className="mx-auto w-full max-w-[var(--size-container-max)] space-y-5">
-      {/* Desktop Hero Command Deck (Calm, focused, zero duplicate counts) */}
+      {/* Desktop Hero Command Deck */}
       <section className="kw-surface hidden items-center justify-between gap-4 rounded-[var(--radius-lg)] px-5 py-4 lg:flex">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -285,7 +285,7 @@ export function SharesView() {
         </div>
       </section>
 
-      {/* Mobile Compact Action Strip (44px+ touch target) */}
+      {/* Mobile Compact Action Strip */}
       <div className="flex items-center justify-between gap-2 lg:hidden">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[var(--color-text-secondary)] tabular">
           <span>口令 {summary.passcode}</span>
@@ -308,7 +308,6 @@ export function SharesView() {
       {/* Filter Toolbar */}
       {items.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Mobile (< lg): Open horizontal pill strip with alpha right-fade affordance (never hard-clips characters inside oval border) */}
           <div
             role="tablist"
             aria-label="按类型或权限筛选分享"
@@ -338,7 +337,6 @@ export function SharesView() {
             })}
           </div>
 
-          {/* Desktop (>= lg): Signature Liquid Glass SpringSegmented Rail */}
           <div className="hidden lg:block">
             <SpringSegmented<FilterMode>
               options={filterOptions}
@@ -365,7 +363,7 @@ export function SharesView() {
         </div>
       )}
 
-      {/* Error State (Recoverable) */}
+      {/* Error State */}
       {error && (
         <div
           role="alert"
@@ -465,7 +463,7 @@ export function SharesView() {
         </div>
       ) : (
         <>
-          {/* Mobile (< lg): Native Inset Grouped List with 2-line readable paths + explicit action button */}
+          {/* Mobile (< lg): Native Inset Grouped List */}
           <div className="lg:hidden">
             <InsetGroup header="生效列表" headerRight={`${visibleItems.length} 条`}>
               {visibleItems.map((sh) => {
@@ -570,7 +568,7 @@ export function SharesView() {
             </p>
           </div>
 
-          {/* Desktop (>= lg): Precision Scannable Share Rows (Fixed column anchors + Jewel Glass icons) */}
+          {/* Desktop (>= lg): Precision Scannable Share Rows */}
           <div className="kw-surface hidden overflow-hidden rounded-[var(--radius-lg)] lg:block">
             <div className="divide-y divide-[var(--color-border-subtle)]">
               {visibleItems.map((sh) => {
@@ -642,7 +640,6 @@ export function SharesView() {
                       </div>
                     </div>
 
-                    {/* Right Fixed-Width Telemetry + Separated Action Column */}
                     <div className="flex shrink-0 items-center gap-4">
                       <div className="hidden w-28 text-right xl:block">
                         <div className="font-mono text-xs font-medium text-[var(--color-text-primary)] tabular">
@@ -720,155 +717,14 @@ export function SharesView() {
         </>
       )}
 
-      {/* Unified Share Detail, Full Target Path, QR Code & Actions Sheet */}
-      <GlassSheet
-        open={Boolean(inspectShare)}
-        onOpenChange={(v) => {
-          if (!v) setInspectShare(null);
-        }}
-        lead={inspectShare ? <ShareLeadIcon share={inspectShare} service={inspectedMeta?.svc} /> : undefined}
-        title={inspectedMeta?.title || '分享详情'}
-        subtitle={
-          inspectShare?.network === 'lan'
-            ? '仅限内网 / 组网环境访问（公网请求将返回 403）'
-            : '公网与内网均可通过独立代理链接访问'
-        }
-        maxWidthClass="max-w-[var(--kw-modal-w-sm)]"
-        footer={
-          inspectShare && inspectedMeta && inspectedURLs && (
-            <div className="flex items-center gap-2">
-              {inspectedURLs.primary ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void copyText(inspectedURLs.primary, '已复制分享链接')}
-                    className="kw-btn-primary h-11 flex-1 rounded-full text-sm"
-                  >
-                    <Copy className="h-4 w-4" />
-                    <span>复制链接</span>
-                  </button>
-                  <a
-                    href={inspectedURLs.primary}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="kw-btn-sec h-11 rounded-full px-4 text-sm"
-                  >
-                    <ExternalLink className="h-4 w-4" />
-                    <span>打开</span>
-                  </a>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handleRemint(inspectShare)}
-                  className="kw-btn-primary h-11 flex-1 rounded-full text-sm"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>按同目标重新生成</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void handleRevoke(inspectShare, inspectedMeta.title)}
-                aria-label="吊销该分享"
-                title="吊销该分享"
-                className="kw-btn-danger h-11 w-11 shrink-0 rounded-full"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          )
-        }
-      >
-        {inspectShare && inspectedMeta && inspectedURLs && (
-          <div className="space-y-4">
-            {inspectedURLs.primary && (
-              <div className="flex flex-col items-center gap-2 rounded-[var(--radius-md)] bg-[var(--color-bg-subtle)] p-4">
-                <img
-                  src={`/_/api/system/qr?url=${encodeURIComponent(inspectedURLs.primary)}`}
-                  alt={`分享链接二维码：${inspectedMeta.title}`}
-                  width={176}
-                  height={176}
-                  className="h-44 w-44 rounded-[var(--radius-sm)] bg-white p-2 shadow-[var(--shadow-sm)]"
-                />
-                <span className="text-xs text-[var(--color-text-secondary)]">
-                  {inspectShare.network === 'lan'
-                    ? '二维码对应下方内网链接（需同局域网扫码）'
-                    : '二维码对应下方对外入口链接，手机扫码直达'}
-                </span>
-              </div>
-            )}
-
-            <div className="divide-y divide-[var(--color-border-subtle)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] text-xs">
-              <div className="space-y-1 px-3.5 py-2.5">
-                <div className="text-[var(--color-text-muted)]">对外入口</div>
-                <div className="break-all font-mono font-medium text-[var(--color-text-primary)]">
-                  {inspectedURLs.primary || '随机密链（基于安全原则仅创建时展示一次，忘记可点击下方重新生成）'}
-                </div>
-              </div>
-              {inspectedURLs.lan && inspectedURLs.lan !== inspectedURLs.primary && (
-                <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
-                  <div className="min-w-0">
-                    <div className="text-[var(--color-text-muted)]">内网直连入口</div>
-                    <div className="mt-0.5 break-all font-mono text-[var(--color-text-secondary)]">
-                      {inspectedURLs.lan}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void copyText(inspectedURLs.lan, '已复制内网分享链接')}
-                    className="kw-btn-sec h-8 shrink-0 rounded-full px-2.5 text-xs"
-                  >
-                    复制
-                  </button>
-                </div>
-              )}
-              <div className="space-y-1 px-3.5 py-2.5">
-                <div className="text-[var(--color-text-muted)]">完整代理目标</div>
-                <div className="break-all font-mono text-[var(--color-text-primary)]">
-                  {inspectedMeta.targetDesc || '—'}
-                </div>
-              </div>
-              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                <span className="text-[var(--color-text-muted)]">策略与权限</span>
-                <span className="font-medium text-[var(--color-text-primary)]">
-                  {inspectShare.network === 'lan' ? '仅限内网' : '公网'} ·{' '}
-                  {inspectShare.has_passcode ? '口令保护' : inspectShare.slug ? '直达短链' : '随机密链'} ·{' '}
-                  {CAP_LABELS[inspectShare.capability] || '只读'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 tabular">
-                <span className="text-[var(--color-text-muted)]">访问计数 / 有效期</span>
-                <span className="font-mono text-[var(--color-text-primary)]">
-                  {formatUsage(inspectShare)} · {formatExpiryShort(inspectShare.expires_at)}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-      </GlassSheet>
-    </div>
-  );
-}
-
-function ShareLeadIcon({ share, service }: { share: ShareLink; service?: Service }) {
-  if (share.target_type === 'service' && service) {
-    return (
-      <div className="mt-0.5 shrink-0">
-        <ServiceAvatar svc={service} size="sm" />
-      </div>
-    );
-  }
-  if (share.target_type === 'static') {
-    return (
-      <div className="mt-0.5 shrink-0">
-        <GlassIconTile icon={Folder} tone="emerald" variant="jewel" size="sm" className="h-9 w-9" />
-      </div>
-    );
-  }
-  return (
-    <div className="mt-0.5 shrink-0">
-      <GlassIconTile icon={Link2} tone="sapphire" variant="jewel" size="sm" className="h-9 w-9" />
+      <ShareInspectSheet
+        share={inspectShare}
+        meta={inspectedMeta}
+        urls={inspectedURLs}
+        onClose={() => setInspectShare(null)}
+        onRemint={handleRemint}
+        onRevoke={(sh, title) => void handleRevoke(sh, title)}
+      />
     </div>
   );
 }

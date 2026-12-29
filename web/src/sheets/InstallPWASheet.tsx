@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Copy, QrCode, ShieldCheck } from 'lucide-react';
-import { GlassSheet } from '../components/GlassSheet';
-import { KeywayMark } from '../components/KeywayMark';
-import { SpringSegmented } from '../components/native/NativePrimitives';
+import { GlassSheet } from '../components/ui/GlassSheet';
+import { KeywayMark } from '../components/layout/KeywayMark';
+import { SpringSegmented } from '../components/ui/NativePrimitives';
 import { boot, copyText, lanOrigin } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
 import { useGatewayData, useOverlayActions, useOverlayState } from '../lib/store';

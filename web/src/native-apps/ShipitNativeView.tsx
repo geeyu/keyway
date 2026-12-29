@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Preloader } from '../components/Spinner';
+import { Preloader } from '../components/ui/Spinner';
 import {
   Copy,
   KeyRound,
@@ -12,9 +12,9 @@ import { toast } from 'sonner';
 import { copyText } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
 import { useOverlayActions } from '../lib/store';
-import { GlassSheet } from '../components/GlassSheet';
-import { SelectMenu } from '../components/SelectMenu';
-import { GlassIconTile } from '../components/ServiceAvatar';
+import { GlassSheet } from '../components/ui/GlassSheet';
+import { SelectMenu } from '../components/ui/SelectMenu';
+import { GlassIconTile } from '../components/service/ServiceAvatar';
 import {
   InsetGroup,
   InsetRow,
@@ -23,7 +23,7 @@ import {
   SpringSegmented,
   SwipeActionRow,
   type SwipeAction
-} from '../components/native/NativePrimitives';
+} from '../components/ui/NativePrimitives';
 import type { NativeModuleProps } from './types';
 
 interface ShipitApp {

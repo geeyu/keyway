@@ -1,20 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Check,
-  ChevronDown,
-  Folder,
-  Link2,
-  Loader2,
-  Pencil,
-  Radar,
-  Sparkles,
-  Trash2
-} from 'lucide-react';
+import { Check, ChevronDown, Folder, Link2, Loader2, Pencil, Trash2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
-import { GlassSheet } from '../components/GlassSheet';
-import { GlassIconTile, ServiceAvatar } from '../components/ServiceAvatar';
-import { Switch } from '../components/Switch';
+import { ServiceAvatar } from '../components/service/ServiceAvatar';
+import { GlassSheet } from '../components/ui/GlassSheet';
+import { Switch } from '../components/ui/Switch';
 import {
   api,
   formatServiceTarget,
@@ -23,15 +13,11 @@ import {
   serviceAccessMode,
   slugPreview
 } from '../lib/api';
-import {
-  ACCESS_MODES,
-  ICON_CATEGORIES,
-  VECTOR_PRESETS,
-  accessModeMeta,
-  type IconCategoryKey
-} from '../lib/icons';
+import { ACCESS_MODES, accessModeMeta, type IconCategoryKey } from '../lib/icons';
 import { useGatewayData, useOverlayActions, useOverlayState } from '../lib/store';
 import type { AccessMode, ListeningPort } from '../lib/types';
+import { EditorChip, IconPickerPanel } from './service-editor/IconPickerPanel';
+import { cleanPortLabel, PortScannerStrip } from './service-editor/PortScannerStrip';
 
 export function ServiceEditorSheet() {
   const { editorState } = useOverlayState();
@@ -113,7 +99,6 @@ export function ServiceEditorSheet() {
     setErrMsg('');
     setProbeState({ status: 'idle' });
 
-    // Auto-discover running local ports silently when creating a new service
     if (!editorState.service) {
       setPortsLoading(true);
       api<{ ports?: ListeningPort[] }>('/_/api/system/ports')
@@ -125,7 +110,6 @@ export function ServiceEditorSheet() {
     }
   }, [editorState.open, editorState.service, editorState.preset]);
 
-  // Silent auto connectivity check as soon as user enters a valid target
   const runProbe = async (
     scheme: 'http' | 'https',
     host: string,
@@ -201,10 +185,10 @@ export function ServiceEditorSheet() {
     [services]
   );
 
-  const discoveredPorts = useMemo(() => {
-    const unregistered = ports.filter((p) => !p.registered);
-    return unregistered.slice(0, 8);
-  }, [ports]);
+  const discoveredPorts = useMemo(
+    () => ports.filter((p) => !p.registered).slice(0, 8),
+    [ports]
+  );
 
   const advancedCount = useMemo(() => {
     let n = 0;
@@ -227,12 +211,6 @@ export function ServiceEditorSheet() {
     () => ({ name: name || 'A', path: pathSlug, category, icon: iconVal }),
     [name, pathSlug, category, iconVal]
   );
-
-  const cleanPortLabel = (p: ListeningPort) =>
-    (p.suggested_name || p.process || '')
-      .replace(/\uFFFD/g, '')
-      .replace(/\s*\(\d+\)\s*$/, '')
-      .trim();
 
   const handlePickPort = (p: ListeningPort) => {
     const h = p.host && p.host !== '0.0.0.0' && p.host !== '::' ? p.host : '127.0.0.1';
@@ -382,44 +360,13 @@ export function ServiceEditorSheet() {
         )}
 
         {/* 1. Zero-Typing Local Port Discovery Strip (Create + Proxy Mode) */}
-        {!editing && !isStaticMode && (portsLoading || discoveredPorts.length > 0) && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--kw-text-2)]">
-              <Radar className={`h-3.5 w-3.5 text-blue-500 ${portsLoading ? 'animate-spin' : ''}`} />
-              <span>{portsLoading ? '正在发现本机运行中的服务…' : '点选运行中的本机端口一键填入'}</span>
-            </div>
-            {discoveredPorts.length > 0 && (
-              <div
-                className={`no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto py-0.5 ${
-                  discoveredPorts.length > 3 ? 'kw-scroll-mask-x pr-6' : ''
-                }`}
-              >
-                {discoveredPorts.map((p) => {
-                  const active = parsed.valid && parsed.port === p.port;
-                  return (
-                    <button
-                      key={`${p.host}:${p.port}`}
-                      type="button"
-                      onClick={() => handlePickPort(p)}
-                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
-                        active
-                          ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-primary-soft)] text-[var(--color-accent-primary)] shadow-[var(--shadow-sm)]'
-                          : 'kw-btn-sec border-[var(--color-border-subtle)] text-[var(--color-text-primary)]'
-                      }`}
-                    >
-                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
-                      <span className="font-mono font-semibold">:{p.port}</span>
-                      {cleanPortLabel(p) && (
-                        <span className="text-[var(--color-text-secondary)]">
-                          {cleanPortLabel(p)}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+        {!editing && !isStaticMode && (
+          <PortScannerStrip
+            loading={portsLoading}
+            ports={discoveredPorts}
+            selectedPort={parsed.valid ? parsed.port : null}
+            onPick={handlePickPort}
+          />
         )}
 
         {/* 2. Live App Icon + Name Row */}
@@ -453,87 +400,14 @@ export function ServiceEditorSheet() {
         </div>
 
         {/* Categorized 48-Icon Apple Liquid Glass Picker */}
-        <AnimatePresence initial={false}>
-          {iconPickerOpen && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
-              className="overflow-hidden"
-            >
-              <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)] p-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <Chip active={iconVal === ''} onClick={() => setIconVal('')}>
-                      <Sparkles className="mr-1 inline h-3 w-3" />
-                      自动匹配
-                    </Chip>
-                    <Chip active={iconVal === 'none'} onClick={() => setIconVal('none')}>
-                      首字母
-                    </Chip>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIconPickerOpen(false)}
-                    className="kw-btn-ghost h-7 rounded-full px-2.5 text-xs text-[var(--color-text-primary)]"
-                  >
-                    完成
-                  </button>
-                </div>
-
-                {/* Single-row scrollable category pills */}
-                <div className="kw-scroll-mask-x no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pr-5">
-                  {ICON_CATEGORIES.map((cat) => {
-                    const active = iconCat === cat.key;
-                    return (
-                      <button
-                        key={cat.key}
-                        type="button"
-                        onClick={() => setIconCat(cat.key)}
-                        className={`h-7 shrink-0 cursor-pointer rounded-full border px-2.5 text-xs font-medium transition-colors ${
-                          active
-                            ? 'border-[var(--color-accent-primary)] bg-[var(--color-bg-surface)] font-semibold text-[var(--color-accent-primary)] shadow-[var(--shadow-sm)]'
-                            : 'border-transparent bg-transparent text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-surface)]'
-                        }`}
-                      >
-                        {cat.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="kw-scroll-clean grid max-h-52 grid-cols-6 gap-2 overflow-y-auto pr-0.5">
-                  {VECTOR_PRESETS.filter((p) => iconCat === 'all' || p.category === iconCat).map(
-                    ({ key, label, examples, Icon, tone }) => {
-                      const val = `preset:${key}`;
-                      const active = iconVal === val;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          title={`${label}（${examples}）`}
-                          aria-label={label}
-                          onClick={() => {
-                            setIconVal(val);
-                            setIconPickerOpen(false);
-                          }}
-                          className={`flex h-12 cursor-pointer flex-col items-center justify-center rounded-[var(--radius-sm)] border transition-colors ${
-                            active
-                              ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-primary-soft)] ring-2 ring-[var(--color-accent-primary)]/25'
-                              : 'border-transparent bg-[var(--color-bg-surface)] hover:border-[var(--color-border-control)]'
-                          }`}
-                        >
-                          <GlassIconTile presetKey={key} icon={Icon} tone={tone} variant="jewel" size="sm" className="h-9 w-9" />
-                        </button>
-                      );
-                    }
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <IconPickerPanel
+          open={iconPickerOpen}
+          iconVal={iconVal}
+          iconCat={iconCat}
+          onSelectIcon={setIconVal}
+          onSelectCategory={setIconCat}
+          onClose={() => setIconPickerOpen(false)}
+        />
 
         {/* 3. Target Mode + Smart Address / Local Static Input */}
         <div className="space-y-2">
@@ -693,7 +567,7 @@ export function ServiceEditorSheet() {
           </p>
         </div>
 
-        {/* 5. Progressive Disclosure: More & Advanced Options (Collapsed by default!) */}
+        {/* 5. Progressive Disclosure: More & Advanced Options */}
         <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-surface)]">
           <button
             type="button"
@@ -723,7 +597,6 @@ export function ServiceEditorSheet() {
                 className="overflow-hidden border-t border-[var(--kw-hairline)]"
               >
                 <div className="space-y-4 p-4">
-                  {/* Category with 1-tap existing chips */}
                   <div className="space-y-1.5">
                     <label htmlFor="kw-svc-cat" className="block kw-text-meta font-medium text-[var(--kw-text-2)]">分组分类</label>
                     <input
@@ -737,9 +610,9 @@ export function ServiceEditorSheet() {
                     {categories.length > 0 && (
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {categories.map((c) => (
-                          <Chip key={c} active={category === c} onClick={() => setCategory(category === c ? '' : c)}>
+                          <EditorChip key={c} active={category === c} onClick={() => setCategory(category === c ? '' : c)}>
                             {c}
-                          </Chip>
+                          </EditorChip>
                         ))}
                       </div>
                     )}
@@ -860,30 +733,6 @@ export function ServiceEditorSheet() {
         </div>
       </form>
     </GlassSheet>
-  );
-}
-
-function Chip({
-  active,
-  onClick,
-  children
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[var(--radius-sm)] border px-3 text-xs font-medium transition-colors ${
-        active
-          ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-primary)] text-[var(--color-text-on-accent)]'
-          : 'border-[var(--t-border-control)] bg-[var(--color-bg-surface)] text-[var(--t-text-secondary)] hover:border-[var(--t-border-strong)] hover:text-[var(--t-text-primary)]'
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 
