@@ -150,6 +150,20 @@ Usage:
 Override host anytime via KEYWAY_SSH_HOST or configure once via "keyway remote init".
 `
 
+// shouldRunLocallyOnGatewayHost returns true when the caller is running directly
+// on the Keyway gateway host itself (no remote.json, no KEYWAY_SSH_HOST override,
+// and a local keyway.db exists in defaultDataDir).
+func shouldRunLocallyOnGatewayHost() bool {
+	if strings.TrimSpace(os.Getenv("KEYWAY_SSH_HOST")) != "" {
+		return false
+	}
+	if _, err := os.Stat(remoteConfigPath()); err == nil {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(defaultDataDir(), "keyway.db"))
+	return err == nil
+}
+
 func runRemoteCmd(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
 		fmt.Print(remoteUsage)
@@ -159,6 +173,11 @@ func runRemoteCmd(args []string) error {
 	cfg := loadRemoteConfig()
 	sub := args[0]
 	rest := args[1:]
+
+	if sub != "init" && sub != "config" && shouldRunLocallyOnGatewayHost() {
+		fmt.Fprintln(os.Stderr, "[keyway] local gateway detected on this host; running directly without SSH")
+		return dispatchLocalRemoteSubcmd(sub, rest)
+	}
 
 	switch sub {
 	case "init", "config":
@@ -217,6 +236,38 @@ func runRemoteCmd(args []string) error {
 		return forwardRemoteKeyway(cfg, append([]string{"service"}, rest...))
 	case "upgrade":
 		return forwardRemoteKeyway(cfg, append([]string{"upgrade"}, rest...))
+	default:
+		return fmt.Errorf("unknown remote subcommand %q\n\n%s", sub, remoteUsage)
+	}
+}
+
+func dispatchLocalRemoteSubcmd(sub string, rest []string) error {
+	switch sub {
+	case "status":
+		if err := runDoctorCmd(nil); err != nil {
+			return err
+		}
+		return runServiceCmd([]string{"list"})
+	case "ls", "list":
+		return runServiceCmd(append([]string{"list"}, rest...))
+	case "add":
+		return runServiceCmd(append([]string{"add"}, rest...))
+	case "update":
+		return runServiceCmd(append([]string{"update"}, rest...))
+	case "rm", "delete":
+		return runServiceCmd(append([]string{"rm"}, rest...))
+	case "ports":
+		return runPortsCmd(rest)
+	case "share":
+		return runShareCmd(rest)
+	case "token":
+		return runTokenCmd(rest)
+	case "notify":
+		return runNotifyCmd(rest)
+	case "service":
+		return runServiceCmd(rest)
+	case "upgrade":
+		return runUpgradeCmd(rest)
 	default:
 		return fmt.Errorf("unknown remote subcommand %q\n\n%s", sub, remoteUsage)
 	}

@@ -40,6 +40,35 @@ func (s *Store) GetService(id string) (*domain.Service, error) {
 	return &svc, nil
 }
 
+// ResolveService finds a service by exact ID first, then by normalized proxy path slug
+// (accepting "reports", "/reports", or "/p/reports/"). Returns (nil, nil) if not found.
+func (s *Store) ResolveService(idOrPath string) (*domain.Service, error) {
+	key := strings.TrimSpace(idOrPath)
+	if key == "" {
+		return nil, nil
+	}
+	if svc, err := s.GetService(key); err != nil || svc != nil {
+		return svc, err
+	}
+	p := key
+	if strings.HasPrefix(p, domain.ProxyPrefix+"/") {
+		p = strings.TrimPrefix(p, domain.ProxyPrefix)
+	}
+	p = "/" + strings.Trim(p, "/")
+	if p == "/" {
+		return nil, nil
+	}
+	row := s.db.QueryRow(`SELECT `+serviceCols+` FROM services WHERE path = ?`, p)
+	svc, err := scanServiceRow(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("resolve service %s: %w", idOrPath, err)
+	}
+	return &svc, nil
+}
+
 // AddService validates, assigns ID/path/sort_order, and inserts a service in a transaction.
 func (s *Store) AddService(svc domain.Service, selfCheck domain.HostCheckFunc) (domain.Service, error) {
 	s.mu.Lock()

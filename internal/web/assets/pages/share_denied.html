@@ -1,0 +1,19 @@
+{{define "body"}}
+<main class="auth-page">
+  <div class="auth-card" style="text-align:center">
+    <div class="brand-row" style="justify-content:center">
+      <span class="brand-mark" aria-hidden="true">
+        <img class="brand-mark-img" src="{{.AssetBase}}/img/brand-128.webp" alt="" width="32" height="32" decoding="async">
+      </span>
+      <span class="brand-name">{{.SiteTitle}}</span>
+    </div>
+    <div style="margin:0 auto 14px;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;border:1px solid #eaeaea;background:#fafafa;font-family:var(--mono);font-size:12px;color:#b42318">403 · Share Scope Restricted</div>
+    <h1 class="auth-title">当前临时分享会话无权访问此路径</h1>
+    <p class="auth-lead">您的浏览器当前持有单页临时分享凭证，仅被授权访问原分享页面。如果您是网关主人，请切换主人身份登录；如需免登分享此页，请先为当前路径签发专用 <code>/s/...</code> 链接。</p>
+    {{if .Data.RequestPath}}
+    <p style="margin:0 0 18px;font-family:var(--mono);font-size:12px;color:#666666;word-break:break-all">{{.Data.RequestPath}}</p>
+    {{end}}
+    <a href="{{.Data.LoginURL}}" class="btn btn-primary btn-lg btn-block">主人登录访问</a>
+  </div>
+</main>
+{{end}}

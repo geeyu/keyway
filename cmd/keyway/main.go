@@ -37,7 +37,7 @@ Usage:
   keyway passwd [flags]            Reset owner password in SQLite (revokes sessions)
   keyway 2fa-reset [flags]         Reset TOTP in SQLite (next login forces re-enroll)
   keyway service <subcommand>      Manage proxied services (list | add | update | rm)
-  keyway share <subcommand>        Manage temporary share links (list | create | revoke)
+  keyway share <subcommand>        Manage temporary share links (list | create | check | revoke)
   keyway token <subcommand>        Manage scoped access tokens (list | create | revoke)
   keyway ports [flags]             List active local listening TCP ports on this host
   keyway notify [flags]            Send a Web Push notification to all subscribed devices
@@ -606,131 +606,6 @@ func runTokenCmd(args []string) error {
 
 	default:
 		return fmt.Errorf("unknown token subcommand %q (use list, create, revoke)", sub)
-	}
-}
-
-// ---- share CLI commands ----
-
-func runShareCmd(args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("usage: keyway share <list|create|revoke> [flags]")
-	}
-	sub := args[0]
-	rest := args[1:]
-
-	switch sub {
-	case "list", "ls":
-		fs := flag.NewFlagSet("share list", flag.ContinueOnError)
-		dataDir := fs.String("data-dir", defaultDataDir(), "Data directory")
-		serviceID := fs.String("service", "", "Filter by service ID")
-		if err := fs.Parse(rest); err != nil {
-			return err
-		}
-		st, err := storage.Open(*dataDir)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		shares, err := st.ListShareLinks(*serviceID)
-		if err != nil {
-			return err
-		}
-		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tSERVICE\tNAME\tUSES\tWS\tEXPIRES")
-		for _, sh := range shares {
-			uses := fmt.Sprintf("%d/inf", sh.UsedCount)
-			if sh.MaxUses > 0 {
-				uses = fmt.Sprintf("%d/%d", sh.UsedCount, sh.MaxUses)
-			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%v\t%s\n",
-				sh.ID, sh.ServiceID, sh.Name, uses, sh.AllowWS, sh.ExpiresAt.Local().Format("2006-01-02 15:04"))
-		}
-		return tw.Flush()
-
-	case "create":
-		fs := flag.NewFlagSet("share create", flag.ContinueOnError)
-		dataDir := fs.String("data-dir", defaultDataDir(), "Data directory")
-		serviceID := fs.String("service", "", "Target service ID (required)")
-		name := fs.String("name", "", "Optional remark")
-		targetPath := fs.String("path", "", "Optional subpath within service (e.g. /20261217-lecture-studio/ or /report.html)")
-		ttlStr := fs.String("ttl", "1h", "Share link lifetime (e.g. 15m, 1h, 24h, 168h)")
-		maxUses := fs.Int("max-uses", 0, "Max redemptions (0 = unlimited)")
-		allowWS := fs.Bool("allow-ws", true, "Allow WebSocket upgrade")
-		asJSON := fs.Bool("json", false, "Output JSON")
-		if err := fs.Parse(rest); err != nil {
-			return err
-		}
-		if strings.TrimSpace(*serviceID) == "" && fs.NArg() > 0 {
-			*serviceID = fs.Arg(0)
-		}
-		if strings.TrimSpace(*serviceID) == "" {
-			return fmt.Errorf("--service is required")
-		}
-		ttl, err := time.ParseDuration(strings.TrimSpace(*ttlStr))
-		if err != nil || ttl <= 0 {
-			return fmt.Errorf("invalid --ttl %q (use e.g. 15m, 1h, 24h)", *ttlStr)
-		}
-
-		st, err := storage.Open(*dataDir)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		settings, _ := st.GetSettings()
-		link, raw, err := st.CreateShareLinkWithPath(*serviceID, *name, *targetPath, *allowWS, *maxUses, ttl)
-		if err != nil {
-			return err
-		}
-		shareURL := "/s/" + raw
-		if settings.PublicOrigin != "" {
-			shareURL = strings.TrimRight(settings.PublicOrigin, "/") + shareURL
-		}
-		_ = st.LogAudit(domain.AuditEvent{
-			Action: domain.ActionShareCreated,
-			Target: link.ServiceID,
-			Result: domain.ResultOK,
-			Detail: fmt.Sprintf("CLI id=%s ttl=%s max_uses=%d", link.ID, ttl, link.MaxUses),
-		})
-		if *asJSON {
-			return json.NewEncoder(os.Stdout).Encode(map[string]any{
-				"share":     link,
-				"raw_token": raw,
-				"share_url": shareURL,
-			})
-		}
-		fmt.Printf("Created share id=%s expires=%s\n", link.ID, link.ExpiresAt.Local().Format("2006-01-02 15:04:05"))
-		fmt.Printf("Share URL: %s\n", shareURL)
-		return nil
-
-	case "revoke", "rm":
-		fs := flag.NewFlagSet("share revoke", flag.ContinueOnError)
-		dataDir := fs.String("data-dir", defaultDataDir(), "Data directory")
-		if err := fs.Parse(rest); err != nil {
-			return err
-		}
-		if fs.NArg() == 0 {
-			return fmt.Errorf("usage: keyway share revoke <share-id>")
-		}
-		id := fs.Arg(0)
-		st, err := storage.Open(*dataDir)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		if err := st.RevokeShareLink(id); err != nil {
-			return err
-		}
-		_ = st.LogAudit(domain.AuditEvent{
-			Action: domain.ActionShareRevoked,
-			Target: id,
-			Result: domain.ResultOK,
-			Detail: "CLI",
-		})
-		fmt.Printf("Revoked share %q\n", id)
-		return nil
-
-	default:
-		return fmt.Errorf("unknown share subcommand %q (use list, create, revoke)", sub)
 	}
 }
 

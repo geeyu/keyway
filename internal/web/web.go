@@ -86,6 +86,14 @@ type TwoFASetupPageData struct {
 	Error     string
 }
 
+// ShareDeniedPageData supplies values to the 403 HTML page when a scoped kw_share
+// cookie attempts to visit a path outside its authorized target_path.
+type ShareDeniedPageData struct {
+	SiteTitle   string
+	RequestPath string
+	LoginURL    string
+}
+
 // AppQuickItem is a lightweight service entry for switching apps inside /app/<slug>.
 type AppQuickItem struct {
 	ID      string
@@ -189,6 +197,7 @@ func New() (*Renderer, error) {
 		"twofa.html",
 		"twofa_setup.html",
 		"notfound.html",
+		"share_denied.html",
 	}
 	tpls := make(map[string]*template.Template, len(pages)+1)
 	for _, p := range pages {
@@ -646,6 +655,14 @@ func (r *Renderer) RenderConsole(w http.ResponseWriter, status int, data Console
 
 func (r *Renderer) RenderNotFound(w http.ResponseWriter, status int, siteTitle string) {
 	r.render(w, status, "notfound.html", "页面不存在", siteTitle, nil, "")
+}
+
+func (r *Renderer) RenderShareDenied(w http.ResponseWriter, status int, data ShareDeniedPageData) {
+	if data.LoginURL == "" {
+		data.LoginURL = "/login"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	r.render(w, status, "share_denied.html", "无权访问当前路径", data.SiteTitle, data, "")
 }
 
 // RenderAppShell renders the standalone full-screen PWA App Shell for /app/<slug>.

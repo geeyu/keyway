@@ -136,6 +136,8 @@ keyway remote status
 keyway expose 5173 --path /demo --share 1h   # private ngrok; Ctrl+C cleans up route
 ```
 
+> **Unified Sharing Tip**: Always mint a `/s/<token>` link via `keyway share create --service <id|slug> --path </dir/ | /file.html> --ttl 168h` (auto-probes backend reachability and normalizes directory trailing `/`) and verify with `keyway share check <url-or-id>` (zero `max_uses` consumption) instead of sending bare `/p/<slug>/...` URLs to mobile/public viewers. Running `keyway remote ...` directly on the gateway host auto-executes locally without SSH.
+
 Full service flags, share links, and client recipes → [../../../skills/keyway/references/client-and-mobile.md](../../../skills/keyway/references/client-and-mobile.md).
 
 ---

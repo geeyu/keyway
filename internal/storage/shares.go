@@ -226,6 +226,66 @@ func (s *Store) VerifyShare(shareID, serviceID string, requireWS bool) (bool, st
 	return true, targetPath, nil
 }
 
+// GetShareLink fetches a share link by ID without modifying used_count.
+// Returns (nil, nil) if not found.
+func (s *Store) GetShareLink(id string) (*domain.ShareLink, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, nil
+	}
+	var (
+		l       domain.ShareLink
+		allowWS int
+		expStr  string
+		creStr  string
+	)
+	err := s.db.QueryRow(`
+		SELECT id, service_id, name, target_path, allow_ws, max_uses, used_count, expires_at, created_at
+		FROM share_links WHERE id = ?`, id).
+		Scan(&l.ID, &l.ServiceID, &l.Name, &l.TargetPath, &allowWS, &l.MaxUses, &l.UsedCount, &expStr, &creStr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get share link: %w", err)
+	}
+	l.AllowWS = allowWS != 0
+	l.ExpiresAt = parseTime(expStr)
+	l.CreatedAt = parseTime(creStr)
+	return &l, nil
+}
+
+// LookupShareLinkByToken inspects a raw share token (kws_...) without incrementing used_count.
+// Returns (nil, nil) if not found or malformed.
+func (s *Store) LookupShareLinkByToken(rawToken string) (*domain.ShareLink, error) {
+	rawToken = strings.TrimSpace(rawToken)
+	if !strings.HasPrefix(rawToken, "kws_") {
+		return nil, nil
+	}
+	hash := sha256.Sum256([]byte(rawToken))
+	hashHex := hex.EncodeToString(hash[:])
+	var (
+		l       domain.ShareLink
+		allowWS int
+		expStr  string
+		creStr  string
+	)
+	err := s.db.QueryRow(`
+		SELECT id, service_id, name, target_path, allow_ws, max_uses, used_count, expires_at, created_at
+		FROM share_links WHERE token_hash = ?`, hashHex).
+		Scan(&l.ID, &l.ServiceID, &l.Name, &l.TargetPath, &allowWS, &l.MaxUses, &l.UsedCount, &expStr, &creStr)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lookup share link: %w", err)
+	}
+	l.AllowWS = allowWS != 0
+	l.ExpiresAt = parseTime(expStr)
+	l.CreatedAt = parseTime(creStr)
+	return &l, nil
+}
+
 // IsShareActive verifies a share link ID referenced by a kw_share cookie is still present,
 // bound to serviceID, non-expired, and allows WebSocket if requireWS is true.
 func (s *Store) IsShareActive(shareID, serviceID string, requireWS bool) (bool, error) {

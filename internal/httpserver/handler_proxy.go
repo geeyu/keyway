@@ -10,6 +10,7 @@ import (
 	"github.com/geeyu/keyway/internal/domain"
 	"github.com/geeyu/keyway/internal/proxy"
 	"github.com/geeyu/keyway/internal/router"
+	"github.com/geeyu/keyway/internal/web"
 )
 
 func stripHostPort(hostport string) string {
@@ -99,12 +100,9 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if shareScopeDenied {
-		setGatewaySecurityHeaders(w)
-		http.Error(w, "该临时分享链接仅授权访问指定页面，无权访问当前路径", http.StatusForbidden)
-		return
-	}
-
+	// Direct LAN/mesh (for lan/lan_only) and public HTTP passthrough MUST be evaluated
+	// before shareScopeDenied so a leftover single-page kw_share cookie from an earlier
+	// visit never locks out legitimate LAN or public access.
 	if match != nil && !authedBySession && !authedByToken && !authedByShare {
 		mode := match.Service.EffectiveAccessMode()
 		// Direct LAN / mesh passthrough for lan and lan_only services (supports HTTP + WS).
@@ -125,6 +123,20 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 			s.proxyMatched(w, r, match, "", true, "", ws)
 			return
 		}
+	}
+
+	if shareScopeDenied {
+		setGatewaySecurityHeaders(w)
+		if !ws && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			s.web.RenderShareDenied(w, http.StatusForbidden, web.ShareDeniedPageData{
+				SiteTitle:   snap.Settings.SiteTitle,
+				RequestPath: r.URL.Path,
+				LoginURL:    "/login?next=" + url.QueryEscape(r.URL.RequestURI()),
+			})
+			return
+		}
+		http.Error(w, "该临时分享链接仅授权访问指定页面，无权访问当前路径", http.StatusForbidden)
+		return
 	}
 
 	if !authedBySession && !authedByToken && !authedByShare {

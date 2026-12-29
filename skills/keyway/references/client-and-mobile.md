@@ -132,15 +132,21 @@ keyway expose 3000 --path /demo --keep
 
 Guest links grant shell-less, read/browse access to a **single service** — or even a **single report file / subdirectory** — without exposing your Keyway dashboard or any other service.
 
+- `--service` accepts either the **service ID** (`report-hub`) or its **proxy path slug** (`reports` / `/reports`).
+- `keyway share create` runs a **backend pre-flight probe** by default: it fails fast on `404`/unreachable targets and **auto-appends a trailing `/`** when a directory path redirects to `<path>/` (so nested assets never hit `403`). Pass `--no-check` only when creating a share ahead of backend startup.
+- `keyway share check <share-id | share-url | kws_token>` verifies expiry, remaining uses, and backend `2xx` health **without consuming `max_uses`**.
+- `keyway remote ...` auto-detects when executed on the gateway server itself (local `keyway.db` present and no `~/.config/keyway/remote.json`) and runs locally without SSH.
+
 ```bash
 # Share an entire service for 24 hours, max 10 redemptions
 keyway share create --service reports --name "Q1 Review" --ttl 24h --max-uses 10
 
-# Share ONLY a specific subpath or HTML file inside the service
-keyway share create --service reports --path /2026-q1/summary.html --ttl 48h
+# Share ONLY a specific directory or HTML file inside the service (auto-normalizes directory trailing slash)
+keyway share create --service reports --path /2026-q1/ --ttl 48h --allow-ws=false --json
 
-# List and revoke active shares
-keyway share list
+# Inspect active shares (shows TARGET PATH column) & verify a link without consuming max_uses
+keyway share list [--service reports] [--json]
+keyway share check https://gateway.example.com/s/kws_...
 keyway share revoke <share-id>
 ```
 
