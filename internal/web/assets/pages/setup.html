@@ -1,9 +1,4 @@
 {{define "body"}}
-<div class="auth-topbar">
-  <button type="button" class="icon-btn" id="theme-btn" aria-label="切换浅色或深色主题">
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-  </button>
-</div>
 <main class="auth-page">
   <div class="auth-card auth-card-wide">
     <div class="brand-row">
@@ -55,14 +50,6 @@
 </main>
 <script>
 (function(){
-  var tb = document.getElementById('theme-btn');
-  if (tb) tb.addEventListener('click', function(){
-    document.documentElement.classList.add('theme-switching');
-    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('kw_theme', next);
-    requestAnimationFrame(function(){ document.documentElement.classList.remove('theme-switching'); });
-  });
   var cp = document.getElementById('copy-secret');
   var sec = document.getElementById('totp-secret');
   if (cp && sec) cp.addEventListener('click', function(){

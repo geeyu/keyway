@@ -16,7 +16,7 @@ func (s *Store) GetOwner() (*domain.Owner, error) {
 		created string
 		updated string
 	)
-	err := s.db.QueryRow(`
+	err := s.readDB.QueryRow(`
 		SELECT username, password_hash, totp_secret, session_version, created_at, updated_at
 		FROM owner WHERE id = 1`,
 	).Scan(&o.Username, &o.PasswordHash, &o.TOTPSecret, &o.SessionVersion, &created, &updated)

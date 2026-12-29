@@ -1,7 +1,6 @@
 package httpserver
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -78,7 +77,7 @@ func (s *Server) handleAPIServices(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_ = s.Reload()
-		go s.health.ProbeAll(context.Background(), s.router.Snapshot().Services)
+		s.triggerProbeAsync()
 		s.audit(domain.ActionServiceAdded, added.ID, domain.ResultOK, r,
 			fmt.Sprintf("%s -> %s://%s:%d%s", added.Name, added.Scheme, added.Host, added.Port, added.Path))
 		writeJSON(w, http.StatusCreated, map[string]any{"service": added})
@@ -237,7 +236,7 @@ func (s *Server) handleAPIServicesSub(w http.ResponseWriter, r *http.Request) {
 			}
 			s.health.InvalidateFavicon(id)
 			_ = s.Reload()
-			go s.health.ProbeAll(context.Background(), s.router.Snapshot().Services)
+			s.triggerProbeAsync()
 			s.audit(domain.ActionServiceUpdated, id, domain.ResultOK, req,
 				fmt.Sprintf("%s -> %s://%s:%d%s", updated.Name, updated.Scheme, updated.Host, updated.Port, updated.Path))
 			writeJSON(rw, http.StatusOK, map[string]any{"service": updated})
@@ -248,7 +247,7 @@ func (s *Server) handleAPIServicesSub(w http.ResponseWriter, r *http.Request) {
 			}
 			s.health.InvalidateFavicon(id)
 			_ = s.Reload()
-			go s.health.ProbeAll(context.Background(), s.router.Snapshot().Services)
+			s.triggerProbeAsync()
 			s.audit(domain.ActionServiceDeleted, id, domain.ResultOK, req, "")
 			writeJSON(rw, http.StatusOK, map[string]any{"ok": true})
 		default:

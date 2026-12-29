@@ -1,13 +1,11 @@
 package main
 
 import (
-	"crypto/rand"
 	"crypto/tls"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
-	"math/big"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -273,7 +271,7 @@ func (f *shareCommonFlags) resolve(fs *flag.FlagSet) (
 		pc = strings.TrimSpace(f.password)
 	}
 	if strings.EqualFold(pc, "auto") {
-		code, gerr := generateCLISharePasscode(6)
+		code, gerr := domain.GeneratePasscode(6)
 		if gerr != nil {
 			return "", "", "", "", 0, 0, gerr
 		}
@@ -317,8 +315,12 @@ func runShareURL(args []string) error {
 	if fs.NArg() == 0 {
 		return fmt.Errorf("usage: keyway share url <http://internal:port/path> [--slug <name>] [--ttl 7d | --permanent] [--passcode <code|auto>] [--lan]")
 	}
-	rawURL := strings.TrimSpace(fs.Arg(0))
-	validatedURL, err := domain.ValidateShareUpstreamURL(rawURL, nil)
+	return createUpstreamShare(cf, fs, strings.TrimSpace(fs.Arg(0)))
+}
+
+func createUpstreamShare(cf *shareCommonFlags, fs *flag.FlagSet, rawURL string) error {
+	selfCheck := cliSelfCheck()
+	validatedURL, err := domain.ValidateShareUpstreamURL(rawURL, selfCheck)
 	if err != nil {
 		return err
 	}
@@ -356,7 +358,7 @@ func runShareURL(args []string) error {
 		Passcode:   passcode,
 		MaxUses:    maxUses,
 		TTL:        ttl,
-	}, nil)
+	}, selfCheck)
 	if err != nil {
 		return err
 	}
@@ -408,62 +410,7 @@ func runSharePort(args []string) error {
 		targetPath = "/" + targetPath
 	}
 	targetURL := fmt.Sprintf("http://127.0.0.1:%d%s", port, targetPath)
-	urlArgs := []string{"--data-dir", cf.dataDir}
-	if cf.slug != "" {
-		urlArgs = append(urlArgs, "--slug", cf.slug)
-	}
-	if cf.name != "" {
-		urlArgs = append(urlArgs, "--name", cf.name)
-	}
-	if cf.network != "" {
-		urlArgs = append(urlArgs, "--network", cf.network)
-	}
-	if cf.lanFlag {
-		urlArgs = append(urlArgs, "--lan")
-	}
-	if cf.publicFlag {
-		urlArgs = append(urlArgs, "--public")
-	}
-	if cf.passcode != "" {
-		urlArgs = append(urlArgs, "--passcode", cf.passcode)
-	}
-	if cf.password != "" {
-		urlArgs = append(urlArgs, "--password", cf.password)
-	}
-	if cf.permanent {
-		urlArgs = append(urlArgs, "--permanent")
-	} else {
-		urlArgs = append(urlArgs, "--ttl", cf.ttlStr)
-	}
-	if cf.maxUses > 0 {
-		urlArgs = append(urlArgs, "--max-uses", strconv.Itoa(cf.maxUses))
-	}
-	if cf.once {
-		urlArgs = append(urlArgs, "--once")
-	}
-	if cf.capStr != "" {
-		urlArgs = append(urlArgs, "--cap", cf.capStr)
-	}
-	if cf.readonly {
-		urlArgs = append(urlArgs, "--readonly")
-	}
-	if cf.writable {
-		urlArgs = append(urlArgs, "--writable")
-	}
-	if cf.realtime || cf.allowWS {
-		urlArgs = append(urlArgs, "--realtime")
-	}
-	if cf.noCheck {
-		urlArgs = append(urlArgs, "--no-check")
-	}
-	if cf.noVerify {
-		urlArgs = append(urlArgs, "--no-verify")
-	}
-	if cf.asJSON {
-		urlArgs = append(urlArgs, "--json")
-	}
-	urlArgs = append(urlArgs, targetURL)
-	return runShareURL(urlArgs)
+	return createUpstreamShare(cf, fs, targetURL)
 }
 
 // ---- keyway share file <local_file_or_dir> ----
@@ -640,9 +587,10 @@ func finishCLIShare(st *storage.Store, link domain.ShareLink, rawKey, passcode, 
 	})
 
 	settings, _ := st.GetSettings()
+	gwPort := detectDaemonPort()
 	sharePath := domain.SharePrefix + "/" + rawKey + "/"
 	pubOrigin := strings.TrimRight(strings.TrimSpace(settings.PublicOrigin), "/")
-	lanOrigins := sysports.DetectLANOrigins(domain.DefaultPort)
+	lanOrigins := sysports.DetectLANOrigins(gwPort)
 
 	lanURL := ""
 	if len(lanOrigins) > 0 {
@@ -657,7 +605,7 @@ func finishCLIShare(st *storage.Store, link domain.ShareLink, rawKey, passcode, 
 		primaryURL = lanURL
 	}
 	if primaryURL == "" {
-		primaryURL = fmt.Sprintf("http://127.0.0.1:%d%s", domain.DefaultPort, sharePath)
+		primaryURL = fmt.Sprintf("http://127.0.0.1:%d%s", gwPort, sharePath)
 	}
 
 	verified := "skipped"
@@ -667,7 +615,7 @@ func finishCLIShare(st *storage.Store, link domain.ShareLink, rawKey, passcode, 
 		case link.MaxUses > 0:
 			verified = "skipped_limited_uses"
 		case link.EffectiveNetwork() == domain.ShareNetworkLAN:
-			localProbe := fmt.Sprintf("http://127.0.0.1:%d%s", domain.DefaultPort, sharePath)
+			localProbe := fmt.Sprintf("http://127.0.0.1:%d%s", gwPort, sharePath)
 			if err := verifyShareHTTPWithRetry(localProbe, passcode, nil); err != nil {
 				return fmt.Errorf("LAN live verification failed for %s: %w", localProbe, err)
 			}
@@ -1417,18 +1365,4 @@ func formatMaxUses(n int) string {
 		return "inf"
 	}
 	return strconv.Itoa(n)
-}
-
-func generateCLISharePasscode(length int) (string, error) {
-	const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
-	out := make([]byte, length)
-	max := big.NewInt(int64(len(alphabet)))
-	for i := range length {
-		n, err := rand.Int(rand.Reader, max)
-		if err != nil {
-			return "", err
-		}
-		out[i] = alphabet[n.Int64()]
-	}
-	return string(out), nil
 }

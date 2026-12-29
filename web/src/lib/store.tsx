@@ -3,92 +3,101 @@ import { toast } from 'sonner';
 import { api, boot } from './api';
 import type {
   HealthState,
-  MoodKey,
   Service,
   Settings,
   ShareCreatorPreset,
   SharePageContext,
   StatsSnapshot,
-  TabKey,
-  ThemePref
+  TabKey
 } from './types';
 
-interface ConfirmOptions {
+export interface ConfirmOptions {
   title: string;
   message: string;
   confirmLabel?: string;
   danger?: boolean;
 }
 
-interface KeywayContextValue {
+export interface NavigationContextValue {
   tab: TabKey;
   setTab: (t: TabKey) => void;
-  searchQuery: string;
-  setSearchQuery: (q: string) => void;
   activeServiceId: string | null;
   openServiceIds: string[];
   workspaceFocused: boolean;
   setWorkspaceFocused: (v: boolean) => void;
   openApp: (svc: Service) => void;
   closeApp: (targetTab?: TabKey) => void;
-  themePref: ThemePref;
-  setThemePref: (p: ThemePref) => void;
-  isDark: boolean;
-  mood: MoodKey;
-  setMood: (m: MoodKey) => void;
+  sharesServiceFilter: string;
+  setSharesServiceFilter: (serviceId: string) => void;
+  openSharesManager: (serviceId?: string) => void;
+}
 
+export interface SearchContextValue {
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+}
+
+export interface GatewayDataContextValue {
   services: Service[];
   activeSharesCount: number;
   setActiveSharesCount: (n: number) => void;
   sharesRevision: number;
   bumpSharesRevision: () => void;
-  sharesServiceFilter: string;
-  setSharesServiceFilter: (serviceId: string) => void;
-  health: Record<string, HealthState>;
-  stats: StatsSnapshot;
   settings: Settings;
-  sseConnected: boolean;
   pushSubscribed: boolean;
   setPushSubscribed: (v: boolean) => void;
-
   reloadServices: () => Promise<void>;
+  updateSettingsLocal: (st: Settings) => void;
+  workspacePages: Record<string, SharePageContext>;
+  setWorkspacePage: (svcId: string, page: SharePageContext | null) => void;
+}
+
+export interface TelemetryContextValue {
+  health: Record<string, HealthState>;
+  stats: StatsSnapshot;
+  sseConnected: boolean;
+  probing: boolean;
   refreshStats: (silent?: boolean) => Promise<void>;
   probeHealth: () => Promise<void>;
-  probing: boolean;
-  updateSettingsLocal: (st: Settings) => void;
-  clearFaviconFail: (id: string) => void;
-  isFaviconFailed: (id: string) => boolean;
-  markFaviconFailed: (id: string) => void;
+}
 
-  // Global overlays & sheets
-  cmdOpen: boolean;
+export interface OverlayActionsContextValue {
   setCmdOpen: (v: boolean) => void;
-  editorState: { open: boolean; service: Service | null; preset?: Partial<Service> };
   openEditor: (svc: Service | null, preset?: Partial<Service>) => void;
   closeEditor: () => void;
-  actionSvc: Service | null;
   setActionSvc: (svc: Service | null) => void;
-  detailSvc: Service | null;
   setDetailSvc: (svc: Service | null) => void;
-  shareSvc: Service | null;
-  shareContext: SharePageContext | null;
-  shareCreatorState: { open: boolean; preset: ShareCreatorPreset | null };
-  setShareSvc: (svc: Service | null) => void;
   openShare: (svc: Service, ctx?: SharePageContext | null) => void;
   openNewShare: (preset?: ShareCreatorPreset | null) => void;
   closeShareCreator: () => void;
-  openSharesManager: (serviceId?: string) => void;
-  workspacePages: Record<string, SharePageContext>;
-  setWorkspacePage: (svcId: string, page: SharePageContext | null) => void;
-  installOpen: boolean;
   setInstallOpen: (v: boolean) => void;
-
   confirm: (opts: ConfirmOptions) => Promise<boolean>;
-  confirmState: (ConfirmOptions & { open: boolean; resolve?: (v: boolean) => void }) | null;
   closeConfirm: (result: boolean) => void;
 }
 
-const KeywayContext = createContext<KeywayContextValue | null>(null);
+export interface OverlayStateContextValue {
+  cmdOpen: boolean;
+  editorState: { open: boolean; service: Service | null; preset?: Partial<Service> };
+  actionSvc: Service | null;
+  detailSvc: Service | null;
+  shareCreatorState: { open: boolean; preset: ShareCreatorPreset | null };
+  installOpen: boolean;
+  confirmState: (ConfirmOptions & { open: boolean; resolve?: (v: boolean) => void }) | null;
+}
+
+export type KeywayContextValue = NavigationContextValue &
+  SearchContextValue &
+  GatewayDataContextValue &
+  TelemetryContextValue &
+  OverlayActionsContextValue &
+  OverlayStateContextValue;
+
+const NavigationContext = createContext<NavigationContextValue | null>(null);
+const SearchContext = createContext<SearchContextValue | null>(null);
+const GatewayDataContext = createContext<GatewayDataContextValue | null>(null);
+const TelemetryContext = createContext<TelemetryContextValue | null>(null);
+const OverlayActionsContext = createContext<OverlayActionsContextValue | null>(null);
+const OverlayStateContext = createContext<OverlayStateContextValue | null>(null);
 
 function resolveInitialTab(): TabKey {
   const h = window.location.hash.replace('#', '');
@@ -112,21 +121,9 @@ function findServiceBySlug(services: Service[], slug: string | null): Service | 
   return services.find((s) => s.path === want || s.id === slug) || null;
 }
 
-function readThemePref(): ThemePref {
-  return 'light';
-}
-
-function readMood(): MoodKey {
-  const saved = localStorage.getItem('kw_mood');
-  if (saved === 'mist' || saved === 'glacier' || saved === 'sunset' || saved === 'obsidian') return saved;
-  return 'mist';
-}
-
 export function KeywayProvider({ children }: { children: React.ReactNode }) {
   const [tab, setTabRaw] = useState<TabKey>(resolveInitialTab);
   const [searchQuery, setSearchQuery] = useState('');
-  const [themePref, setThemePrefRaw] = useState<ThemePref>(readThemePref);
-  const [mood, setMoodRaw] = useState<MoodKey>(readMood);
 
   const [services, setServices] = useState<Service[]>(() => (Array.isArray(boot.services) ? boot.services : []));
   const [activeSharesCount, setActiveSharesCount] = useState<number>(() =>
@@ -168,43 +165,16 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
     (ConfirmOptions & { open: boolean; resolve?: (v: boolean) => void }) | null
   >(null);
 
-  const failedFaviconsRef = useRef<Set<string>>(new Set());
   const sseRef = useRef<EventSource | null>(null);
   const lastWakeRef = useRef(0);
-
-  const isDark = false;
-
-  useEffect(() => {
-    document.documentElement.classList.remove('dark');
-    document.documentElement.setAttribute('data-theme', 'light');
-    try {
-      localStorage.setItem('kw_theme', 'light');
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-mood', mood);
-  }, [mood]);
-
-  const setThemePref = useCallback((_p: ThemePref) => {
-    setThemePrefRaw('light');
-    try {
-      localStorage.setItem('kw_theme', 'light');
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const setMood = useCallback((m: MoodKey) => {
-    setMoodRaw(m);
-    localStorage.setItem('kw_mood', m);
-  }, []);
+  const cmdOpenRef = useRef(cmdOpen);
+  cmdOpenRef.current = cmdOpen;
 
   const activeServiceIdRef = useRef<string | null>(activeServiceId);
   activeServiceIdRef.current = activeServiceId;
   const suppressPopReopenUntilRef = useRef(0);
+  const siteTitleRef = useRef(settings.site_title || boot.site_title || 'Keyway');
+  siteTitleRef.current = settings.site_title || boot.site_title || 'Keyway';
 
   const openApp = useCallback((svc: Service) => {
     suppressPopReopenUntilRef.current = 0;
@@ -226,9 +196,8 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
         window.location.hash = nextHash;
       }
     }
-    const site = settings.site_title || boot.site_title || 'Keyway';
-    document.title = `${svc.name} — ${site}`;
-  }, [settings.site_title]);
+    document.title = `${svc.name} — ${siteTitleRef.current}`;
+  }, []);
 
   const closeApp = useCallback((targetTab?: TabKey) => {
     activeServiceIdRef.current = null;
@@ -255,9 +224,8 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
         window.location.hash = nextHash;
       }
     }
-    const site = settings.site_title || boot.site_title || 'Keyway';
-    document.title = `控制台 — ${site}`;
-  }, [settings.site_title]);
+    document.title = `控制台 — ${siteTitleRef.current}`;
+  }, []);
 
   const setTab = useCallback((t: TabKey) => {
     setActiveServiceId(null);
@@ -269,10 +237,17 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
     if (window.location.hash !== nextHash && history.replaceState) {
       history.replaceState(null, '', nextHash);
     }
-    const site = settings.site_title || boot.site_title || 'Keyway';
-    document.title = `控制台 — ${site}`;
+    document.title = `控制台 — ${siteTitleRef.current}`;
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [settings.site_title]);
+  }, []);
+
+  const openSharesManager = useCallback(
+    (serviceId?: string) => {
+      setSharesServiceFilter(serviceId || '');
+      setTab('shares');
+    },
+    [setTab]
+  );
 
   useEffect(() => {
     const syncFromHash = () => {
@@ -306,12 +281,23 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
   const reloadServices = useCallback(async () => {
     try {
       const data = await api<{ services?: Service[]; health?: Record<string, HealthState> }>('/_/api/services');
-      setServices(data.services || []);
+      const next = data.services || [];
+      setServices(next);
       if (data.health) setHealth(data.health);
+
+      // Evict deleted services from keep-alive workspace & return cleanly to #apps if active was deleted.
+      const aliveIds = new Set(next.map((s) => s.id));
+      setOpenServiceIds((prev) => {
+        const filtered = prev.filter((id) => aliveIds.has(id));
+        return filtered.length === prev.length ? prev : filtered;
+      });
+      if (activeServiceIdRef.current && !aliveIds.has(activeServiceIdRef.current)) {
+        closeApp('apps');
+      }
     } catch (err: any) {
       toast.error(err.message || '加载服务失败');
     }
-  }, []);
+  }, [closeApp]);
 
   const refreshStats = useCallback(async (silent = true) => {
     try {
@@ -337,7 +323,6 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // SSE + iOS foreground wake recovery
   const connectSSE = useCallback(() => {
     if (typeof window.EventSource !== 'function' || sseRef.current) return;
     try {
@@ -366,11 +351,11 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // SSE + iOS foreground wake lifecycle — completely isolated from overlay state (e.g. cmdOpen)
   useEffect(() => {
     connectSSE();
     clearBadge();
 
-    // Check push subscription state for badge indicator
     (async () => {
       try {
         if ('serviceWorker' in navigator && 'PushManager' in window) {
@@ -398,13 +383,25 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', clearBadge);
+    return () => {
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', clearBadge);
+      sseRef.current?.close();
+      sseRef.current = null;
+    };
+  }, [clearBadge, connectSSE, refreshStats]);
+
+  // Global keyboard shortcuts (⌘K / /) isolated so toggling palette never tears down SSE
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName || '';
       const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((v) => !v);
-      } else if (!typing && e.key === '/' && !cmdOpen) {
+      } else if (!typing && e.key === '/' && !cmdOpenRef.current) {
         const topInput = document.getElementById('kw-top-search') as HTMLInputElement | null;
         if (topInput) {
           e.preventDefault();
@@ -415,18 +412,9 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
         }
       }
     };
-
-    document.addEventListener('visibilitychange', onWake);
-    window.addEventListener('focus', clearBadge);
     document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('visibilitychange', onWake);
-      window.removeEventListener('focus', clearBadge);
-      document.removeEventListener('keydown', onKey);
-      sseRef.current?.close();
-      sseRef.current = null;
-    };
-  }, [clearBadge, cmdOpen, connectSSE, refreshStats]);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   const openEditor = useCallback((service: Service | null, preset?: Partial<Service>) => {
     setEditorState({ open: true, service, preset });
@@ -447,21 +435,6 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const setShareSvc = useCallback((svc: Service | null) => {
-    if (!svc) {
-      setShareCreatorState((prev) => ({ ...prev, open: false }));
-      return;
-    }
-    setShareCreatorState({
-      open: true,
-      preset: {
-        targetType: 'service',
-        service: svc,
-        context: null
-      }
-    });
-  }, []);
-
   const openNewShare = useCallback((preset?: ShareCreatorPreset | null) => {
     setShareCreatorState({
       open: true,
@@ -476,14 +449,6 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
   const bumpSharesRevision = useCallback(() => {
     setSharesRevision((v) => v + 1);
   }, []);
-
-  const openSharesManager = useCallback((serviceId?: string) => {
-    setSharesServiceFilter(serviceId || '');
-    setTab('shares');
-  }, [setTab]);
-
-  const shareSvc = shareCreatorState.open ? shareCreatorState.preset?.service ?? null : null;
-  const shareContext = shareCreatorState.open ? shareCreatorState.preset?.context ?? null : null;
 
   const setWorkspacePage = useCallback((svcId: string, page: SharePageContext | null) => {
     setWorkspacePages((prev) => {
@@ -519,95 +484,154 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
     if (st.site_title) document.title = `控制台 — ${st.site_title}`;
   }, []);
 
-  const clearFaviconFail = useCallback((id: string) => {
-    failedFaviconsRef.current.delete(id);
-  }, []);
-  const isFaviconFailed = useCallback((id: string) => failedFaviconsRef.current.has(id), []);
-  const markFaviconFailed = useCallback((id: string) => {
-    failedFaviconsRef.current.add(id);
-  }, []);
-
-  const value = useMemo<KeywayContextValue>(
+  const navValue = useMemo<NavigationContextValue>(
     () => ({
       tab,
       setTab,
-      searchQuery,
-      setSearchQuery,
       activeServiceId,
       openServiceIds,
       workspaceFocused,
       setWorkspaceFocused,
       openApp,
       closeApp,
-      themePref,
-      setThemePref,
-      isDark,
-      mood,
-      setMood,
+      sharesServiceFilter,
+      setSharesServiceFilter,
+      openSharesManager
+    }),
+    [tab, setTab, activeServiceId, openServiceIds, workspaceFocused, openApp, closeApp, sharesServiceFilter, openSharesManager]
+  );
+
+  const searchValue = useMemo<SearchContextValue>(
+    () => ({ searchQuery, setSearchQuery }),
+    [searchQuery]
+  );
+
+  const dataValue = useMemo<GatewayDataContextValue>(
+    () => ({
       services,
       activeSharesCount,
       setActiveSharesCount,
       sharesRevision,
       bumpSharesRevision,
-      sharesServiceFilter,
-      setSharesServiceFilter,
-      health,
-      stats,
       settings,
-      sseConnected,
       pushSubscribed,
       setPushSubscribed,
       reloadServices,
-      refreshStats,
-      probeHealth,
-      probing,
       updateSettingsLocal,
-      clearFaviconFail,
-      isFaviconFailed,
-      markFaviconFailed,
-      cmdOpen,
+      workspacePages,
+      setWorkspacePage
+    }),
+    [services, activeSharesCount, sharesRevision, bumpSharesRevision, settings, pushSubscribed, reloadServices, updateSettingsLocal, workspacePages, setWorkspacePage]
+  );
+
+  const telemetryValue = useMemo<TelemetryContextValue>(
+    () => ({
+      health,
+      stats,
+      sseConnected,
+      probing,
+      refreshStats,
+      probeHealth
+    }),
+    [health, stats, sseConnected, probing, refreshStats, probeHealth]
+  );
+
+  const overlayActionsValue = useMemo<OverlayActionsContextValue>(
+    () => ({
       setCmdOpen,
-      editorState,
       openEditor,
       closeEditor,
-      actionSvc,
       setActionSvc,
-      detailSvc,
       setDetailSvc,
-      shareSvc,
-      shareContext,
-      shareCreatorState,
-      setShareSvc,
       openShare,
       openNewShare,
       closeShareCreator,
-      openSharesManager,
-      workspacePages,
-      setWorkspacePage,
-      installOpen,
       setInstallOpen,
       confirm,
-      confirmState,
       closeConfirm
     }),
-    [
-      tab, setTab, searchQuery, activeServiceId, openServiceIds, workspaceFocused, openApp, closeApp,
-      themePref, setThemePref, isDark, mood, setMood,
-      services, activeSharesCount, sharesRevision, bumpSharesRevision, sharesServiceFilter,
-      health, stats, settings, sseConnected, pushSubscribed,
-      reloadServices, refreshStats, probeHealth, probing, updateSettingsLocal,
-      clearFaviconFail, isFaviconFailed, markFaviconFailed,
-      cmdOpen, editorState, openEditor, closeEditor, actionSvc, detailSvc,
-      shareSvc, shareContext, shareCreatorState, setShareSvc, openShare, openNewShare, closeShareCreator, openSharesManager, workspacePages, setWorkspacePage,
-      installOpen, confirm, confirmState, closeConfirm
-    ]
+    [openEditor, closeEditor, openShare, openNewShare, closeShareCreator, confirm, closeConfirm]
   );
 
-  return <KeywayContext.Provider value={value}>{children}</KeywayContext.Provider>;
+  const overlayStateValue = useMemo<OverlayStateContextValue>(
+    () => ({
+      cmdOpen,
+      editorState,
+      actionSvc,
+      detailSvc,
+      shareCreatorState,
+      installOpen,
+      confirmState
+    }),
+    [cmdOpen, editorState, actionSvc, detailSvc, shareCreatorState, installOpen, confirmState]
+  );
+
+  return (
+    <OverlayActionsContext.Provider value={overlayActionsValue}>
+      <GatewayDataContext.Provider value={dataValue}>
+        <NavigationContext.Provider value={navValue}>
+          <SearchContext.Provider value={searchValue}>
+            <TelemetryContext.Provider value={telemetryValue}>
+              <OverlayStateContext.Provider value={overlayStateValue}>
+                {children}
+              </OverlayStateContext.Provider>
+            </TelemetryContext.Provider>
+          </SearchContext.Provider>
+        </NavigationContext.Provider>
+      </GatewayDataContext.Provider>
+    </OverlayActionsContext.Provider>
+  );
 }
 
-export function useKeyway(): KeywayContextValue {
-  const ctx = useContext(KeywayContext);
-  if (!ctx) throw new Error('useKeyway must be used within KeywayProvider');
+export function useNavigation(): NavigationContextValue {
+  const ctx = useContext(NavigationContext);
+  if (!ctx) throw new Error('useNavigation must be used within KeywayProvider');
   return ctx;
+}
+
+export function useSearch(): SearchContextValue {
+  const ctx = useContext(SearchContext);
+  if (!ctx) throw new Error('useSearch must be used within KeywayProvider');
+  return ctx;
+}
+
+export function useGatewayData(): GatewayDataContextValue {
+  const ctx = useContext(GatewayDataContext);
+  if (!ctx) throw new Error('useGatewayData must be used within KeywayProvider');
+  return ctx;
+}
+
+export function useTelemetry(): TelemetryContextValue {
+  const ctx = useContext(TelemetryContext);
+  if (!ctx) throw new Error('useTelemetry must be used within KeywayProvider');
+  return ctx;
+}
+
+export function useOverlayActions(): OverlayActionsContextValue {
+  const ctx = useContext(OverlayActionsContext);
+  if (!ctx) throw new Error('useOverlayActions must be used within KeywayProvider');
+  return ctx;
+}
+
+export function useOverlayState(): OverlayStateContextValue {
+  const ctx = useContext(OverlayStateContext);
+  if (!ctx) throw new Error('useOverlayState must be used within KeywayProvider');
+  return ctx;
+}
+
+/**
+ * Convenience composite hook for sheets/views that intentionally consume multiple domains.
+ * Hot layout components should subscribe directly to the granular hooks above.
+ */
+export function useKeyway(): KeywayContextValue {
+  const nav = useNavigation();
+  const search = useSearch();
+  const data = useGatewayData();
+  const telemetry = useTelemetry();
+  const actions = useOverlayActions();
+  const overlays = useOverlayState();
+  return useMemo(
+    () => ({ ...nav, ...search, ...data, ...telemetry, ...actions, ...overlays }),
+    [nav, search, data, telemetry, actions, overlays]
+  );
 }

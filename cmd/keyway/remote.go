@@ -493,8 +493,8 @@ func runExposeCmd(args []string) error {
 	case <-time.After(700 * time.Millisecond):
 	}
 
-	proxyPath := "/p" + added.Path + "/"
-	appPath := "/app" + added.Path
+	proxyPath := domain.ProxyPrefix + added.Path + "/"
+	appPath := domain.SystemPrefix + "/app" + added.Path
 	fmt.Println()
 	fmt.Printf("  Keyway Tunnel Active (%s)\n", added.Name)
 	fmt.Printf("  ─────────────────────────────────────────────────────\n")

@@ -3,16 +3,12 @@ import {
   Check,
   ChevronDown,
   Folder,
-  Globe,
   Link2,
   Loader2,
-  Lock,
   Pencil,
   Radar,
-  Shield,
   Sparkles,
-  Trash2,
-  Wifi
+  Trash2
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { toast } from 'sonner';
@@ -34,26 +30,13 @@ import {
   accessModeMeta,
   type IconCategoryKey
 } from '../lib/icons';
-import { useKeyway } from '../lib/store';
+import { useGatewayData, useOverlayActions, useOverlayState } from '../lib/store';
 import type { AccessMode, ListeningPort } from '../lib/types';
 
-const PERM_ICON: Record<AccessMode, typeof Lock> = {
-  private: Lock,
-  lan: Wifi,
-  lan_only: Shield,
-  public: Globe
-};
-
 export function ServiceEditorSheet() {
-  const {
-    editorState,
-    closeEditor,
-    services,
-    settings,
-    reloadServices,
-    clearFaviconFail,
-    confirm
-  } = useKeyway();
+  const { editorState } = useOverlayState();
+  const { closeEditor, confirm } = useOverlayActions();
+  const { services, settings, reloadServices } = useGatewayData();
 
   const editing = Boolean(editorState.service);
   const src = editorState.service || editorState.preset || {};
@@ -305,7 +288,6 @@ export function ServiceEditorSheet() {
           method: 'PUT',
           body: payload
         });
-        clearFaviconFail(editorState.service.id);
         toast.success(`已保存 ${finalName}`);
       } else {
         await api('/_/api/services', { method: 'POST', body: payload });
@@ -678,7 +660,7 @@ export function ServiceEditorSheet() {
           <div className="grid grid-cols-4 gap-1 rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-subtle)] p-1">
             {ACCESS_MODES.map((m) => {
               const active = accessMode === m.key;
-              const Icon = PERM_ICON[m.key];
+              const Icon = m.Icon;
               return (
                 <button
                   key={m.key}

@@ -26,7 +26,7 @@ func (s *Server) withRecovery(next http.Handler) http.Handler {
 				if rec == http.ErrAbortHandler {
 					return
 				}
-				log.Printf("[keyway] panic: %v\n%s", rec, debug.Stack())
+				log.Printf("panic: %v\n%s", rec, debug.Stack())
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			}
 		}()

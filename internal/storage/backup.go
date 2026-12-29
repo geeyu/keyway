@@ -19,13 +19,13 @@ func (s *Store) DBStats(sessionVersion int64) (domain.DBStats, error) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM services`).Scan(&st.Services)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM audit_events`).Scan(&st.AuditEvents)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE session_version = ? AND revoked_at = '' AND expires_at > ?`, sessionVersion, now).Scan(&st.ActiveSessions)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM passkeys`).Scan(&st.Passkeys)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM access_tokens WHERE expires_at = '' OR expires_at > ?`, now).Scan(&st.ActiveTokens)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM share_links WHERE expires_at = '' OR expires_at > ?`, now).Scan(&st.ActiveShares)
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM push_subscriptions`).Scan(&st.PushSubscriptions)
+	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM services`).Scan(&st.Services)
+	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM audit_events`).Scan(&st.AuditEvents)
+	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM sessions WHERE session_version = ? AND revoked_at = '' AND expires_at > ?`, sessionVersion, now).Scan(&st.ActiveSessions)
+	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM passkeys`).Scan(&st.Passkeys)
+	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM access_tokens WHERE expires_at = '' OR expires_at > ?`, now).Scan(&st.ActiveTokens)
+	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM share_links WHERE expires_at = '' OR expires_at > ?`, now).Scan(&st.ActiveShares)
+	_ = s.readDB.QueryRow(`SELECT COUNT(*) FROM push_subscriptions`).Scan(&st.PushSubscriptions)
 	return st, nil
 }
 

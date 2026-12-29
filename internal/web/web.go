@@ -17,6 +17,7 @@ import (
 	"math"
 	"net/http"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,34 +32,7 @@ var assetsFS embed.FS
 //go:embed dist
 var distFS embed.FS
 
-var faviconSVG = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="bg" x1="12%" y1="0%" x2="88%" y2="100%">
-      <stop offset="0%" stop-color="#2b3242"/>
-      <stop offset="100%" stop-color="#0b0e14"/>
-    </linearGradient>
-    <radialGradient id="tl" cx="24%" cy="10%" r="76%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34"/>
-      <stop offset="42%" stop-color="#93c5fd" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0.16"/>
-    </radialGradient>
-    <radialGradient id="cb" cx="84%" cy="92%" r="58%">
-      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.46"/>
-      <stop offset="55%" stop-color="#3b82f6" stop-opacity="0.12"/>
-      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="rim" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.56"/>
-      <stop offset="30%" stop-color="#ffffff" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0.24"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="15" fill="url(#bg)"/>
-  <rect width="64" height="64" rx="15" fill="url(#tl)"/>
-  <rect width="64" height="64" rx="15" fill="url(#cb)"/>
-  <rect x="1" y="1" width="62" height="62" rx="14" fill="none" stroke="url(#rim)" stroke-width="1.4"/>
-  <path fill="#ffffff" d="M17 48V29a15 15 0 0 1 30 0v19a2 2 0 0 1-2 2h-7.2a1.5 1.5 0 0 1-1.47-1.18l-1.9-11.5a6 6 0 1 0-4.86 0l-1.9 11.5A1.5 1.5 0 0 1 26.2 50H19a2 2 0 0 1-2-2Z"/>
-</svg>`)
+var reDistCoreAsset = regexp.MustCompile(`/_/dist/assets/[A-Za-z0-9._-]+`)
 
 // SetupPageData supplies values to /setup.
 type SetupPageData struct {
@@ -156,12 +130,15 @@ type prebuiltAsset struct {
 // React SPA bundles under /_/dist/assets/ and auth/shell CSS under /_/assets/)
 // and renders html/template pages.
 type Renderer struct {
-	version        string
+	assetsVersion  string
+	distVersion    string
+	swVersion      string
 	assetBase      string
 	staticSub      fs.FS
 	bundles        map[string]prebuiltAsset
 	distAssets     map[string]prebuiltAsset
-	distPrecache   []string
+	distAllPaths   []string
+	distCorePaths  []string
 	spaIndexHTML   string
 	templates      map[string]*template.Template
 	icon192        []byte
@@ -171,8 +148,8 @@ type Renderer struct {
 }
 
 // New parses all embedded templates, pre-compresses the Vite-built React console
-// SPA assets and auth/shell CSS into memory, and computes a deterministic content
-// hash across both assets/ and dist/ for cache-busted URLs and SW invalidation.
+// SPA assets and auth/shell CSS into memory, and computes independent content
+// hashes for assets/ and dist/ so asset tweaks never bust SPA chunk caches.
 func New() (*Renderer, error) {
 	sub, err := fs.Sub(assetsFS, "assets")
 	if err != nil {
@@ -182,10 +159,16 @@ func New() (*Renderer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("web dist sub fs: %w", err)
 	}
-	ver, err := computeCombinedAssetHash(sub, distSub)
+	assetsVer, err := computeCombinedAssetHash(sub)
 	if err != nil {
 		return nil, fmt.Errorf("hash web assets: %w", err)
 	}
+	distVer, err := computeCombinedAssetHash(distSub)
+	if err != nil {
+		return nil, fmt.Errorf("hash dist assets: %w", err)
+	}
+	swSum := sha256.Sum256([]byte(assetsVer + "|" + distVer))
+	swVer := hex.EncodeToString(swSum[:])[:10]
 
 	cssBundle, err := buildCSSBundle(sub)
 	if err != nil {
@@ -196,10 +179,12 @@ func New() (*Renderer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read spa index.html: %w", err)
 	}
-	distAssets, distPrecache, err := buildDistAssets(distSub)
+	spaIndexHTML := string(spaIndexBytes)
+	distAssets, distAllPaths, err := buildDistAssets(distSub)
 	if err != nil {
 		return nil, fmt.Errorf("build dist assets: %w", err)
 	}
+	distCorePaths := extractCoreDistPaths(spaIndexHTML, distAssets)
 
 	pages := []string{
 		"setup.html",
@@ -243,15 +228,18 @@ func New() (*Renderer, error) {
 	}
 
 	return &Renderer{
-		version:   ver,
-		assetBase: "/_/assets/" + ver,
-		staticSub: sub,
+		assetsVersion: assetsVer,
+		distVersion:   distVer,
+		swVersion:     swVer,
+		assetBase:     "/_/assets/" + assetsVer,
+		staticSub:     sub,
 		bundles: map[string]prebuiltAsset{
 			"bundle.css": cssBundle,
 		},
 		distAssets:     distAssets,
-		distPrecache:   distPrecache,
-		spaIndexHTML:   string(spaIndexBytes),
+		distAllPaths:   distAllPaths,
+		distCorePaths:  distCorePaths,
+		spaIndexHTML:   spaIndexHTML,
 		templates:      tpls,
 		icon192:        icon192,
 		icon512:        icon512,
@@ -260,11 +248,8 @@ func New() (*Renderer, error) {
 	}, nil
 }
 
-// AssetVersion returns the short content hash of embedded static files.
-func (r *Renderer) AssetVersion() string { return r.version }
-
-// FaviconSVG returns the gateway SVG icon fallback.
-func (r *Renderer) FaviconSVG() []byte { return faviconSVG }
+// AssetVersion returns the short content hash of embedded static assets/.
+func (r *Renderer) AssetVersion() string { return r.assetsVersion }
 
 // FaviconPNG returns the crisp 64x64 Keyway PNG favicon.
 func (r *Renderer) FaviconPNG() []byte { return r.faviconPNG }
@@ -282,7 +267,7 @@ func (r *Renderer) IconPNG(size int) []byte {
 
 // ServiceIconCacheTag returns a stable short cache-busting tag for a service icon.
 func (r *Renderer) ServiceIconCacheTag(iconSpec string) string {
-	h := sha256.Sum256([]byte(r.version + "|" + strings.TrimSpace(iconSpec)))
+	h := sha256.Sum256([]byte(r.assetsVersion + "|" + strings.TrimSpace(iconSpec)))
 	return hex.EncodeToString(h[:])[:8]
 }
 
@@ -301,8 +286,8 @@ func (r *Renderer) ManifestJSON(siteTitle string) []byte {
 		"background_color": "#f6f7f9",
 		"theme_color":      "#ffffff",
 		"icons": []map[string]string{
-			{"src": "/_/icon-192.png?v=" + r.version, "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-			{"src": "/_/icon-512.png?v=" + r.version, "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+			{"src": "/_/icon-192.png?v=" + r.assetsVersion, "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+			{"src": "/_/icon-512.png?v=" + r.assetsVersion, "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
 		},
 	}
 	b, _ := json.Marshal(m)
@@ -346,23 +331,18 @@ func shortAppName(name string, maxRunes int) string {
 }
 
 // ServiceWorkerJS returns a minimal, security-strict Service Worker that caches ONLY
-// immutable content-hashed assets, Vite SPA chunks & App icons (never HTML, /api/*, /p/*, or /s/*).
+// core immutable shell chunks and active App icons on install (lazy tabs & sheets are
+// cached on demand on first visit; HTML, /_/api/*, /p/*, and /s/* are never cached).
 func (r *Renderer) ServiceWorkerJS() []byte {
-	cacheName := "keyway-assets-" + r.version
+	cacheName := "keyway-assets-" + r.swVersion
 	pushIcon := r.assetBase + "/img/icon-192.png"
-	precache := make([]string, 0, len(r.distPrecache)+8)
-	precache = append(precache, r.distPrecache...)
+	precache := make([]string, 0, len(r.distCorePaths)+5)
+	precache = append(precache, r.distCorePaths...)
 	precache = append(precache,
 		r.assetBase+"/bundle.css",
-		r.assetBase+"/js/auth-fx.js",
-		r.assetBase+"/img/auth-bg.webp",
 		r.assetBase+"/img/brand-128.webp",
 		r.assetBase+"/img/apple-touch-icon.png",
 		r.assetBase+"/img/favicon-64.png",
-		r.assetBase+"/img/perm-private.webp",
-		r.assetBase+"/img/perm-lan.webp",
-		r.assetBase+"/img/perm-lan-only.webp",
-		r.assetBase+"/img/perm-public.webp",
 	)
 	pcJSON, _ := json.Marshal(precache)
 	script := fmt.Sprintf(`const CACHE = %q;
@@ -511,7 +491,7 @@ func (r *Renderer) AssetHandler() http.Handler {
 
 		if asset, ok := r.bundles[rel]; ok {
 			w.Header().Set("Content-Type", asset.contentType)
-			w.Header().Set("ETag", `"`+r.version+`-`+rel+`"`)
+			w.Header().Set("ETag", `"`+r.assetsVersion+`-`+rel+`"`)
 			payload := asset.raw
 			if len(asset.gz) > 0 && strings.Contains(req.Header.Get("Accept-Encoding"), "gzip") {
 				w.Header().Set("Content-Encoding", "gzip")
@@ -557,7 +537,7 @@ func (r *Renderer) DistHandler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Vary", "Accept-Encoding")
 		w.Header().Set("Content-Type", asset.contentType)
-		w.Header().Set("ETag", `"`+r.version+`-`+path.Base(rel)+`"`)
+		w.Header().Set("ETag", `"`+r.distVersion+`-`+path.Base(rel)+`"`)
 
 		payload := asset.raw
 		if len(asset.gz) > 0 && strings.Contains(req.Header.Get("Accept-Encoding"), "gzip") {
@@ -572,10 +552,10 @@ func (r *Renderer) DistHandler() http.Handler {
 	})
 }
 
-// DistAssetPaths returns the list of compiled Vite asset URLs (primarily for tests/SW).
+// DistAssetPaths returns the list of compiled Vite asset URLs (primarily for tests).
 func (r *Renderer) DistAssetPaths() []string {
-	out := make([]string, len(r.distPrecache))
-	copy(out, r.distPrecache)
+	out := make([]string, len(r.distAllPaths))
+	copy(out, r.distAllPaths)
 	return out
 }
 
@@ -585,10 +565,9 @@ type pageEnvelope struct {
 	AssetBase    string
 	AssetVersion string
 	Data         any
-	BootJSON     template.JS
 }
 
-func (r *Renderer) render(w http.ResponseWriter, status int, tplName, pageTitle, siteTitle string, data any, bootJSON template.JS) {
+func (r *Renderer) render(w http.ResponseWriter, status int, tplName, pageTitle, siteTitle string, data any) {
 	if siteTitle == "" {
 		siteTitle = domain.DefaultSiteTitle
 	}
@@ -597,9 +576,8 @@ func (r *Renderer) render(w http.ResponseWriter, status int, tplName, pageTitle,
 		PageTitle:    pageTitle,
 		SiteTitle:    siteTitle,
 		AssetBase:    r.assetBase,
-		AssetVersion: r.version,
+		AssetVersion: r.assetsVersion,
 		Data:         data,
-		BootJSON:     bootJSON,
 	})
 	if err != nil {
 		http.Error(w, "template error", http.StatusInternalServerError)
@@ -611,15 +589,15 @@ func (r *Renderer) render(w http.ResponseWriter, status int, tplName, pageTitle,
 }
 
 func (r *Renderer) RenderSetup(w http.ResponseWriter, status int, data SetupPageData) {
-	r.render(w, status, "setup.html", "初始化网关", data.SiteTitle, data, "")
+	r.render(w, status, "setup.html", "初始化网关", data.SiteTitle, data)
 }
 
 func (r *Renderer) RenderLogin(w http.ResponseWriter, status int, data AuthPageData) {
-	r.render(w, status, "login.html", "登录", data.SiteTitle, data, "")
+	r.render(w, status, "login.html", "登录", data.SiteTitle, data)
 }
 
 func (r *Renderer) RenderTwoFA(w http.ResponseWriter, status int, data AuthPageData) {
-	r.render(w, status, "twofa.html", "两步验证", data.SiteTitle, data, "")
+	r.render(w, status, "twofa.html", "两步验证", data.SiteTitle, data)
 }
 
 func (r *Renderer) RenderTwoFASetup(w http.ResponseWriter, status int, data TwoFASetupPageData) {
@@ -627,7 +605,7 @@ func (r *Renderer) RenderTwoFASetup(w http.ResponseWriter, status int, data TwoF
 	if data.IsRotate {
 		title = "更换两步验证"
 	}
-	r.render(w, status, "twofa_setup.html", title, data.SiteTitle, data, "")
+	r.render(w, status, "twofa_setup.html", title, data.SiteTitle, data)
 }
 
 func (r *Renderer) RenderConsole(w http.ResponseWriter, status int, data ConsoleBootData) {
@@ -647,7 +625,7 @@ func (r *Renderer) RenderConsole(w http.ResponseWriter, status int, data Console
 			`  <link rel="icon" type="image/png" sizes="64x64" href="%s/img/favicon-64.png">`+"\n"+
 			`  <link rel="icon" type="image/png" sizes="192x192" href="%s/img/icon-192.png">`+"\n"+
 			`  <link rel="apple-touch-icon" sizes="180x180" href="%s/img/apple-touch-icon.png">`,
-		r.version, r.assetBase, r.assetBase, r.assetBase,
+		r.assetsVersion, r.assetBase, r.assetBase, r.assetBase,
 	)
 	bootScript := `<script>window.__KEYWAY_BOOT__ = ` + string(marshalSafeScriptJSON(data)) + `;</script>`
 
@@ -665,7 +643,7 @@ func (r *Renderer) RenderConsole(w http.ResponseWriter, status int, data Console
 }
 
 func (r *Renderer) RenderNotFound(w http.ResponseWriter, status int, siteTitle string) {
-	r.render(w, status, "notfound.html", "页面不存在", siteTitle, nil, "")
+	r.render(w, status, "notfound.html", "页面不存在", siteTitle, nil)
 }
 
 func (r *Renderer) RenderShareDenied(w http.ResponseWriter, status int, data ShareDeniedPageData) {
@@ -673,7 +651,7 @@ func (r *Renderer) RenderShareDenied(w http.ResponseWriter, status int, data Sha
 		data.LoginURL = "/_/auth/login"
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	r.render(w, status, "share_denied.html", "无权访问当前路径", data.SiteTitle, data, "")
+	r.render(w, status, "share_denied.html", "无权访问当前路径", data.SiteTitle, data)
 }
 
 func (r *Renderer) RenderShareUnlock(w http.ResponseWriter, status int, data ShareUnlockPageData) {
@@ -682,7 +660,7 @@ func (r *Renderer) RenderShareUnlock(w http.ResponseWriter, status int, data Sha
 		title = data.ShareName + " — 口令验证"
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	r.render(w, status, "share_unlock.html", title, data.SiteTitle, data, "")
+	r.render(w, status, "share_unlock.html", title, data.SiteTitle, data)
 }
 
 // RenderAppShell renders the standalone full-screen PWA App Shell for /app/<slug>.
@@ -714,7 +692,7 @@ func (r *Renderer) RenderAppShell(w http.ResponseWriter, data AppShellPageData) 
 }
 
 func buildCSSBundle(sub fs.FS) (prebuiltAsset, error) {
-	files := []string{"tokens.css", "app.css"}
+	files := []string{"tokens.css", "auth.css", "app_shell.css"}
 	var buf bytes.Buffer
 	for _, name := range files {
 		b, err := fs.ReadFile(sub, name)
@@ -734,6 +712,28 @@ func buildCSSBundle(sub fs.FS) (prebuiltAsset, error) {
 		raw:         raw,
 		gz:          gz,
 	}, nil
+}
+
+// extractCoreDistPaths returns the deduplicated list of Vite entry assets referenced
+// directly by dist/index.html (core JS/CSS + modulepreload vendor chunks), excluding
+// lazy-loaded tabs and sheets so SW install stays fast and lightweight.
+func extractCoreDistPaths(indexHTML string, distAssets map[string]prebuiltAsset) []string {
+	matches := reDistCoreAsset.FindAllString(indexHTML, -1)
+	seen := make(map[string]struct{}, len(matches))
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
+		rel := strings.TrimPrefix(m, "/_/dist/")
+		if _, ok := distAssets[rel]; !ok {
+			continue
+		}
+		if _, dup := seen[m]; dup {
+			continue
+		}
+		seen[m] = struct{}{}
+		out = append(out, m)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func buildDistAssets(distSub fs.FS) (map[string]prebuiltAsset, []string, error) {

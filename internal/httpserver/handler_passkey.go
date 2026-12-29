@@ -57,12 +57,17 @@ func (c *passkeyChallengeStore) put(purpose string, sess *webauthn.SessionData) 
 		}
 	}
 	if len(c.items) >= maxPasskeyCeremony {
-		// Evict oldest expired/stale entries to bound memory.
-		for k := range c.items {
-			delete(c.items, k)
-			if len(c.items) < maxPasskeyCeremony {
-				break
+		// Evict the oldest-expiring entry deterministically to bound memory.
+		var oldestKey string
+		var oldestExp time.Time
+		for k, v := range c.items {
+			if oldestKey == "" || v.expiresAt.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = v.expiresAt
 			}
+		}
+		if oldestKey != "" {
+			delete(c.items, oldestKey)
 		}
 	}
 	c.items[id] = passkeyCeremony{
@@ -174,18 +179,20 @@ func (s *Server) buildWebAuthn(r *http.Request) (*webauthn.WebAuthn, error) {
 			considerHost(u.Host, u.Scheme)
 		}
 	}
-	if xfh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xfh != "" {
-		first := strings.TrimSpace(strings.Split(xfh, ",")[0])
-		scheme := "https"
-		if xfp := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); xfp == "http" {
-			scheme = "http"
+	if s.auth.FromTrustedProxy(r) {
+		if xfh := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); xfh != "" {
+			first := strings.TrimSpace(strings.Split(xfh, ",")[0])
+			scheme := "https"
+			if xfp := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); xfp == "http" {
+				scheme = "http"
+			}
+			considerHost(first, scheme)
 		}
-		considerHost(first, scheme)
 	}
 	considerHost(r.Host, "")
 
 	if domainCandidate != "" {
-		if rpID == "" || !strings.HasSuffix(domainCandidate, rpID) {
+		if rpID == "" || (domainCandidate != rpID && !strings.HasSuffix(domainCandidate, "."+rpID)) {
 			rpID = domainCandidate
 		}
 	}

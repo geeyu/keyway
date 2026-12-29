@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import {
   ArrowUpCircle,
   Bell,
@@ -25,14 +25,27 @@ import { Preloader } from '../components/Spinner';
 import { api, boot, copyText } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
 import type { GlassTone } from '../lib/icons';
-import { useKeyway } from '../lib/store';
-import { BackupSheet } from '../sheets/BackupSheet';
-import { CLISheet } from '../sheets/CLISheet';
-import { PasskeysSheet } from '../sheets/PasskeysSheet';
-import { PasswordSheet } from '../sheets/PasswordSheet';
-import { SessionsSheet } from '../sheets/SessionsSheet';
-import { SettingsEditSheet, type SettingsSection } from '../sheets/SettingsEditSheet';
-import { TokensSheet } from '../sheets/TokensSheet';
+import { useGatewayData, useNavigation, useOverlayActions } from '../lib/store';
+import type { SettingsSection } from '../sheets/SettingsEditSheet';
+
+const BackupSheet = lazy(() => import('../sheets/BackupSheet').then((m) => ({ default: m.BackupSheet })));
+const CLISheet = lazy(() => import('../sheets/CLISheet').then((m) => ({ default: m.CLISheet })));
+const PasskeysSheet = lazy(() => import('../sheets/PasskeysSheet').then((m) => ({ default: m.PasskeysSheet })));
+const PasswordSheet = lazy(() => import('../sheets/PasswordSheet').then((m) => ({ default: m.PasswordSheet })));
+const SessionsSheet = lazy(() => import('../sheets/SessionsSheet').then((m) => ({ default: m.SessionsSheet })));
+const SettingsEditSheet = lazy(() =>
+  import('../sheets/SettingsEditSheet').then((m) => ({ default: m.SettingsEditSheet }))
+);
+const TokensSheet = lazy(() => import('../sheets/TokensSheet').then((m) => ({ default: m.TokensSheet })));
+
+function LazySheet({ active, children }: { active: boolean; children: ReactNode }) {
+  const [mounted, setMounted] = useState(active);
+  useEffect(() => {
+    if (active && !mounted) setMounted(true);
+  }, [active, mounted]);
+  if (!mounted) return null;
+  return <Suspense fallback={null}>{children}</Suspense>;
+}
 
 interface UpdateCheckResponse {
   current?: string;
@@ -43,7 +56,9 @@ interface UpdateCheckResponse {
 }
 
 export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
-  const { settings, pushSubscribed, activeSharesCount, setInstallOpen, openSharesManager } = useKeyway();
+  const { settings, pushSubscribed, activeSharesCount } = useGatewayData();
+  const { openSharesManager } = useNavigation();
+  const { setInstallOpen } = useOverlayActions();
 
   const [passkeysOpen, setPasskeysOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -365,14 +380,28 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
         </button>
       </form>
 
-      {/* Sheets */}
-      <PasskeysSheet open={passkeysOpen} onOpenChange={setPasskeysOpen} />
-      <TokensSheet open={tokensOpen} onOpenChange={setTokensOpen} />
-      <SessionsSheet open={sessionsOpen} onOpenChange={setSessionsOpen} />
-      <PasswordSheet open={passwordOpen} onOpenChange={setPasswordOpen} />
-      <SettingsEditSheet section={settingsSec} onClose={() => setSettingsSec(null)} />
-      <BackupSheet open={backupOpen} onOpenChange={setBackupOpen} />
-      <CLISheet open={cliOpen} onOpenChange={setCLIOpen} />
+      {/* On-demand Lazy Sheets */}
+      <LazySheet active={passkeysOpen}>
+        <PasskeysSheet open={passkeysOpen} onOpenChange={setPasskeysOpen} />
+      </LazySheet>
+      <LazySheet active={tokensOpen}>
+        <TokensSheet open={tokensOpen} onOpenChange={setTokensOpen} />
+      </LazySheet>
+      <LazySheet active={sessionsOpen}>
+        <SessionsSheet open={sessionsOpen} onOpenChange={setSessionsOpen} />
+      </LazySheet>
+      <LazySheet active={passwordOpen}>
+        <PasswordSheet open={passwordOpen} onOpenChange={setPasswordOpen} />
+      </LazySheet>
+      <LazySheet active={Boolean(settingsSec)}>
+        <SettingsEditSheet section={settingsSec} onClose={() => setSettingsSec(null)} />
+      </LazySheet>
+      <LazySheet active={backupOpen}>
+        <BackupSheet open={backupOpen} onOpenChange={setBackupOpen} />
+      </LazySheet>
+      <LazySheet active={cliOpen}>
+        <CLISheet open={cliOpen} onOpenChange={setCLIOpen} />
+      </LazySheet>
     </div>
   );
 }

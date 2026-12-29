@@ -1,6 +1,6 @@
 import { Activity, LayoutGrid, ScrollText, Share2, UserRound } from 'lucide-react';
 import { triggerHaptic } from '../lib/haptics';
-import { useKeyway } from '../lib/store';
+import { useGatewayData, useNavigation, useTelemetry } from '../lib/store';
 import type { TabKey } from '../lib/types';
 
 const TABS: { key: TabKey; label: string; Icon: typeof LayoutGrid }[] = [
@@ -15,7 +15,9 @@ const TABS: { key: TabKey; label: string; Icon: typeof LayoutGrid }[] = [
  * Keyway v4.0 Flush Mobile Bottom Tab Bar (56px height, solid white surface, 44px+ touch targets).
  */
 export function MobileTabBar() {
-  const { tab, setTab, services, health } = useKeyway();
+  const { tab, setTab } = useNavigation();
+  const { services } = useGatewayData();
+  const { health } = useTelemetry();
   const downCount = services.filter((s) => health[s.id]?.status === 'down').length;
 
   return (

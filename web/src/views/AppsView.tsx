@@ -6,32 +6,35 @@ import {
   Globe,
   LayoutGrid,
   List,
-  Lock,
   MoreHorizontal,
   Plus,
   Radar,
   RefreshCw,
   Share2,
-  Shield,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
-  Wifi,
   X
 } from 'lucide-react';
 import {
   api,
   boot,
   copyText,
-  lanOrigin,
   publicOrigin,
   serviceAccessMode,
+  servicePreferredURL,
   serviceProxyURL
 } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
 import { accessModeMeta } from '../lib/icons';
-import { useKeyway } from '../lib/store';
-import type { AccessMode, ListeningPort, Service } from '../lib/types';
+import {
+  useGatewayData,
+  useNavigation,
+  useOverlayActions,
+  useSearch,
+  useTelemetry
+} from '../lib/store';
+import type { HealthState, ListeningPort, Service } from '../lib/types';
 import {
   InsetGroup,
   SpringSegmented,
@@ -39,13 +42,7 @@ import {
   type SwipeAction
 } from '../components/native/NativePrimitives';
 import { ServiceAvatar } from '../components/ServiceAvatar';
-
-const PERM_GLYPH: Record<AccessMode, typeof Lock> = {
-  private: Lock,
-  lan: Wifi,
-  lan_only: Shield,
-  public: Globe
-};
+import { AccessModeBadge, HealthStatusBadge } from '../components/ServiceBadges';
 
 type ViewMode = 'grid' | 'table';
 
@@ -59,20 +56,11 @@ const ONBOARDING_STORAGE_KEY = 'keyway:onboarding-v1';
  * - Semantic buttons (zero <article role="link">), >=28px desktop / >=44px mobile interactive targets.
  */
 export function AppsView() {
-  const {
-    services,
-    health,
-    settings,
-    probing,
-    probeHealth,
-    openEditor,
-    openApp,
-    openShare,
-    setActionSvc,
-    setInstallOpen,
-    searchQuery,
-    setSearchQuery
-  } = useKeyway();
+  const { services, settings } = useGatewayData();
+  const { health, probing, probeHealth } = useTelemetry();
+  const { openApp } = useNavigation();
+  const { searchQuery, setSearchQuery } = useSearch();
+  const { openEditor, openShare, setActionSvc, setInstallOpen } = useOverlayActions();
 
   const [category, setCategory] = useState('');
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
@@ -334,11 +322,7 @@ export function AppsView() {
               >
                 {group.items.map((svc) => {
                   const h = health[svc.id];
-                  const isUp = h?.status === 'up';
-                  const isDown = h?.status === 'down';
                   const mode = serviceAccessMode(svc);
-                  const meta = accessModeMeta(mode);
-                  const PermIcon = PERM_GLYPH[mode];
 
                   const swipeActions: SwipeAction[] = [
                     {
@@ -373,38 +357,10 @@ export function AppsView() {
                             <span className="truncate text-sm font-semibold tracking-tight text-[var(--color-text-primary)]">
                               {svc.name}
                             </span>
-                            <span
-                              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-mono text-xs font-semibold tabular ${
-                                isUp
-                                  ? 'bg-[var(--color-accent-ok-soft)] text-[var(--color-accent-ok)]'
-                                  : isDown
-                                    ? 'bg-[var(--color-accent-danger-soft)] text-[var(--color-accent-danger)]'
-                                    : 'bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]'
-                              }`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  isUp ? 'bg-emerald-600' : isDown ? 'bg-red-600' : 'bg-slate-400'
-                                }`}
-                              />
-                              <span>
-                                {isUp
-                                  ? (h?.latency_ms ?? 0) < 1
-                                    ? '<1ms'
-                                    : `${h?.latency_ms}ms`
-                                  : isDown
-                                    ? '离线'
-                                    : '待测'}
-                              </span>
-                            </span>
+                            <HealthStatusBadge health={h} compact />
                           </div>
                           <div className="mt-1 flex items-center gap-1.5">
-                            <span
-                              className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium leading-none whitespace-nowrap ${meta.toneClass}`}
-                            >
-                              <PermIcon className="h-2.5 w-2.5 shrink-0" strokeWidth={1.9} />
-                              <span>{meta.shortLabel}</span>
-                            </span>
+                            <AccessModeBadge mode={mode} size="xs" />
                             <span className="min-w-0 flex-1 truncate text-xs text-[var(--color-text-secondary)]">
                               {svc.description || serviceProxyURL(svc)}
                             </span>
@@ -441,15 +397,9 @@ export function AppsView() {
                   <tbody>
                     {flatList.map((svc) => {
                       const h = health[svc.id];
-                      const isUp = h?.status === 'up';
-                      const isDown = h?.status === 'down';
                       const mode = serviceAccessMode(svc);
-                      const meta = accessModeMeta(mode);
-                      const PermIcon = PERM_GLYPH[mode];
                       const proxyPath = serviceProxyURL(svc);
-                      const lan = lanOrigin(settings);
-                      const preferredURL =
-                        mode === 'lan_only' && lan ? lan + proxyPath : publicOrigin(settings) + proxyPath;
+                      const preferredURL = servicePreferredURL(svc, settings);
                       return (
                         <tr key={svc.id}>
                           <td>
@@ -476,38 +426,10 @@ export function AppsView() {
                             {svc.category || '未分类'}
                           </td>
                           <td>
-                            <span
-                              className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs font-medium leading-none whitespace-nowrap ${meta.toneClass}`}
-                            >
-                              <PermIcon className="h-3 w-3 shrink-0" strokeWidth={1.9} />
-                              <span>{meta.shortLabel}</span>
-                            </span>
+                            <AccessModeBadge mode={mode} />
                           </td>
                           <td>
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-xs font-medium tabular ${
-                                isUp
-                                  ? 'bg-[var(--color-accent-ok-soft)] text-[var(--color-accent-ok)]'
-                                  : isDown
-                                    ? 'bg-[var(--color-accent-danger-soft)] text-[var(--color-accent-danger)]'
-                                    : 'bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]'
-                              }`}
-                            >
-                              <span
-                                className={`h-1.5 w-1.5 rounded-full ${
-                                  isUp ? 'bg-emerald-600' : isDown ? 'bg-red-600' : 'bg-slate-400'
-                                }`}
-                              />
-                              <span>
-                                {isUp
-                                  ? (h?.latency_ms ?? 0) < 1
-                                    ? '<1ms'
-                                    : `${h?.latency_ms}ms`
-                                  : isDown
-                                    ? '离线'
-                                    : '待测'}
-                              </span>
-                            </span>
+                            <HealthStatusBadge health={h} compact />
                           </td>
                           <td>
                             <div className="flex items-center justify-end gap-1">
@@ -624,7 +546,7 @@ function ServiceCard({
   onMore
 }: {
   svc: Service;
-  health?: { status: string; latency_ms?: number };
+  health?: HealthState;
   settings: { public_origin?: string };
   onOpen: () => void;
   onShare: () => void;
@@ -634,14 +556,8 @@ function ServiceCard({
   const longPressed = useRef(false);
 
   const mode = serviceAccessMode(svc);
-  const meta = accessModeMeta(mode);
-  const PermIcon = PERM_GLYPH[mode];
   const proxyPath = serviceProxyURL(svc);
-  const lan = lanOrigin(settings);
-  const preferredURL = mode === 'lan_only' && lan ? lan + proxyPath : publicOrigin(settings) + proxyPath;
-
-  const isUp = health?.status === 'up';
-  const isDown = health?.status === 'down';
+  const preferredURL = servicePreferredURL(svc, settings);
 
   const startHold = () => {
     longPressed.current = false;
@@ -706,38 +622,8 @@ function ServiceCard({
       {/* Footer: Left = Status + Access Strategy, Right = Always-accessible Copy & More */}
       <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-[var(--color-border-subtle)] pt-3">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-xs font-medium tabular ${
-              isUp
-                ? 'bg-[var(--color-accent-ok-soft)] text-[var(--color-accent-ok)]'
-                : isDown
-                  ? 'bg-[var(--color-accent-danger-soft)] text-[var(--color-accent-danger)]'
-                  : 'bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]'
-            }`}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                isUp ? 'bg-emerald-600' : isDown ? 'bg-red-600' : 'bg-slate-400'
-              }`}
-            />
-            <span>
-              {isUp
-                ? (health?.latency_ms ?? 0) < 1
-                  ? '<1ms'
-                  : `${health?.latency_ms}ms`
-                : isDown
-                  ? '离线'
-                  : '待测'}
-            </span>
-          </span>
-
-          <span
-            className={`inline-flex h-5.5 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-medium leading-none whitespace-nowrap ${meta.toneClass}`}
-            title={`${meta.label}：${meta.desc}`}
-          >
-            <PermIcon className="h-3 w-3 shrink-0" strokeWidth={1.9} />
-            <span>{meta.shortLabel}</span>
-          </span>
+          <HealthStatusBadge health={health} compact />
+          <AccessModeBadge mode={mode} size="xs" />
         </div>
 
         <div className="relative z-10 flex shrink-0 items-center gap-0.5">

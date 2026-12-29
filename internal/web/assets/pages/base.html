@@ -14,12 +14,6 @@
   <link rel="icon" type="image/png" sizes="64x64" href="{{.AssetBase}}/img/favicon-64.png">
   <link rel="icon" type="image/png" sizes="192x192" href="{{.AssetBase}}/img/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="{{.AssetBase}}/img/apple-touch-icon.png">
-  <script>
-    (function(){
-      document.documentElement.setAttribute('data-theme', 'light');
-      document.documentElement.classList.remove('dark');
-    })();
-  </script>
   <link rel="stylesheet" href="{{.AssetBase}}/bundle.css">
 </head>
 <body>
@@ -33,12 +27,5 @@
   </div>
   {{template "body" .}}
   <script defer src="{{.AssetBase}}/js/auth-fx.js"></script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', function(){
-        navigator.serviceWorker.register('/sw.js').catch(function(){});
-      });
-    }
-  </script>
 </body>
 </html>{{end}}

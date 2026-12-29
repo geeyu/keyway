@@ -6,13 +6,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/geeyu/keyway/internal/sysports"
+	"github.com/geeyu/keyway/internal/version"
 )
 
 const (
@@ -193,189 +193,8 @@ func isValidHTTPURL(rawURL string) bool {
 	return u.Host != "" && strings.TrimSpace(u.Hostname()) != ""
 }
 
-type semverTag struct {
-	major        int
-	minor        int
-	patch        int
-	prerelease   string
-	commitsAhead int
-	valid        bool
-}
-
 // compareVersionTags compares two version tags (e.g. "v1.1.0", "v1.1.0-3-gabc1234-dirty", "dev").
 // Returns -1 if current < latest, 0 if equal or non-comparable (e.g. "dev"), +1 if current > latest.
 func compareVersionTags(current, latest string) int {
-	cur := parseVersionTag(current)
-	lat := parseVersionTag(latest)
-	if !cur.valid || !lat.valid {
-		return 0
-	}
-	if c := cmpInt(cur.major, lat.major); c != 0 {
-		return c
-	}
-	if c := cmpInt(cur.minor, lat.minor); c != 0 {
-		return c
-	}
-	if c := cmpInt(cur.patch, lat.patch); c != 0 {
-		return c
-	}
-	if c := comparePrerelease(cur.prerelease, lat.prerelease); c != 0 {
-		return c
-	}
-	return cmpInt(cur.commitsAhead, lat.commitsAhead)
-}
-
-func parseVersionTag(raw string) semverTag {
-	s := strings.TrimSpace(raw)
-	if s == "" {
-		return semverTag{}
-	}
-	if i := strings.IndexByte(s, '+'); i >= 0 {
-		s = s[:i]
-	}
-	s = strings.TrimSuffix(s, "-dirty")
-	if s == "" || strings.EqualFold(s, "dev") {
-		return semverTag{}
-	}
-	if strings.HasPrefix(s, "v") || strings.HasPrefix(s, "V") {
-		s = s[1:]
-	}
-
-	var commitsAhead int
-	s, commitsAhead = stripGitDescribe(s)
-
-	core := s
-	prerelease := ""
-	if dash := strings.IndexByte(s, '-'); dash >= 0 {
-		core = s[:dash]
-		prerelease = s[dash+1:]
-	}
-
-	parts := strings.Split(core, ".")
-	if len(parts) < 2 || len(parts) > 3 {
-		return semverTag{}
-	}
-	major, ok := parseNonNegInt(parts[0])
-	if !ok {
-		return semverTag{}
-	}
-	minor, ok := parseNonNegInt(parts[1])
-	if !ok {
-		return semverTag{}
-	}
-	patch := 0
-	if len(parts) == 3 {
-		patch, ok = parseNonNegInt(parts[2])
-		if !ok {
-			return semverTag{}
-		}
-	}
-	return semverTag{
-		major:        major,
-		minor:        minor,
-		patch:        patch,
-		prerelease:   prerelease,
-		commitsAhead: commitsAhead,
-		valid:        true,
-	}
-}
-
-func stripGitDescribe(s string) (string, int) {
-	gIdx := strings.LastIndex(s, "-g")
-	if gIdx <= 0 {
-		return s, 0
-	}
-	hash := s[gIdx+2:]
-	if len(hash) < 4 || !isHexString(hash) {
-		return s, 0
-	}
-	prefix := s[:gIdx]
-	nIdx := strings.LastIndexByte(prefix, '-')
-	if nIdx <= 0 {
-		return s, 0
-	}
-	n, ok := parseNonNegInt(prefix[nIdx+1:])
-	if !ok {
-		return s, 0
-	}
-	return prefix[:nIdx], n
-}
-
-func comparePrerelease(a, b string) int {
-	if a == b {
-		return 0
-	}
-	if a == "" {
-		return 1
-	}
-	if b == "" {
-		return -1
-	}
-	aParts := strings.Split(a, ".")
-	bParts := strings.Split(b, ".")
-	limit := len(aParts)
-	if len(bParts) < limit {
-		limit = len(bParts)
-	}
-	for i := 0; i < limit; i++ {
-		ap, bp := aParts[i], bParts[i]
-		if ap == bp {
-			continue
-		}
-		aNum, aIsNum := parseNonNegInt(ap)
-		bNum, bIsNum := parseNonNegInt(bp)
-		switch {
-		case aIsNum && bIsNum:
-			return cmpInt(aNum, bNum)
-		case aIsNum && !bIsNum:
-			return -1
-		case !aIsNum && bIsNum:
-			return 1
-		default:
-			return strings.Compare(ap, bp)
-		}
-	}
-	return cmpInt(len(aParts), len(bParts))
-}
-
-func parseNonNegInt(s string) (int, bool) {
-	if s == "" {
-		return 0, false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return 0, false
-		}
-	}
-	v, err := strconv.Atoi(s)
-	if err != nil || v < 0 {
-		return 0, false
-	}
-	return v, true
-}
-
-func isHexString(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		isDigit := c >= '0' && c <= '9'
-		isLower := c >= 'a' && c <= 'f'
-		isUpper := c >= 'A' && c <= 'F'
-		if !isDigit && !isLower && !isUpper {
-			return false
-		}
-	}
-	return true
-}
-
-func cmpInt(a, b int) int {
-	if a < b {
-		return -1
-	}
-	if a > b {
-		return 1
-	}
-	return 0
+	return version.Compare(current, latest, false)
 }

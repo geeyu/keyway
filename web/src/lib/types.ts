@@ -187,8 +187,6 @@ export interface DBStats {
 }
 
 export type TabKey = 'apps' | 'shares' | 'pulse' | 'logs' | 'me';
-export type ThemePref = 'system' | 'light' | 'dark';
-export type MoodKey = 'mist' | 'glacier' | 'sunset' | 'obsidian';
 
 declare global {
   interface Window {

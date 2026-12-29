@@ -13,11 +13,6 @@ export const boot: ConsoleBootData = window.__KEYWAY_BOOT__ || {
   settings: {}
 };
 
-export function assetImg(file: string): string {
-  const base = boot.asset_base ? boot.asset_base.replace(/\/+$/, '') : '';
-  return base ? `${base}/img/${file}` : `/_/icon-192.png`;
-}
-
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const init: RequestInit = {
     method: opts.method || 'GET',
@@ -95,6 +90,13 @@ export function lanOrigin(settings?: Settings): string {
     return String(boot.lan_origins[0]).replace(/\/+$/, '');
   }
   return '';
+}
+
+export function servicePreferredURL(svc: Service, settings?: Settings): string {
+  const mode = serviceAccessMode(svc);
+  const lan = lanOrigin(settings);
+  const origin = mode === 'lan_only' && lan ? lan : publicOrigin(settings);
+  return origin + serviceProxyURL(svc);
 }
 
 export function isStandalonePWA(): boolean {

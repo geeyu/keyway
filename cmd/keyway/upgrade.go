@@ -19,11 +19,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/geeyu/keyway/internal/storage"
+	semver "github.com/geeyu/keyway/internal/version"
 )
 
 const (
@@ -47,9 +47,8 @@ type githubAsset struct {
 }
 
 var (
-	repoSlugRe    = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	gitDescribeRe = regexp.MustCompile(`^(?:(.+)-)?(\d+)-g[0-9a-fA-F]+(?:-dirty)?$`)
-	sha256HexRe   = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+	repoSlugRe  = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	sha256HexRe = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 )
 
 func runUpgradeCmd(args []string) error {
@@ -473,152 +472,10 @@ func copyFileMode(src, dst string, mode os.FileMode) error {
 
 // ---- pure testable helpers ----
 
-type parsedSemver struct {
-	valid      bool
-	major      int
-	minor      int
-	patch      int
-	pre        string
-	gitCommits int
-}
-
-func parseSemver(raw string) parsedSemver {
-	s := strings.TrimSpace(raw)
-	if s == "" || strings.EqualFold(s, "dev") || strings.EqualFold(s, "unknown") {
-		return parsedSemver{valid: false}
-	}
-	s = strings.TrimPrefix(s, "v")
-	s = strings.TrimPrefix(s, "V")
-	if idx := strings.IndexByte(s, '+'); idx >= 0 {
-		s = s[:idx]
-	}
-
-	core := s
-	suffix := ""
-	if idx := strings.IndexByte(s, '-'); idx >= 0 {
-		core = s[:idx]
-		suffix = s[idx+1:]
-	}
-
-	parts := strings.Split(core, ".")
-	if len(parts) < 2 || len(parts) > 3 {
-		return parsedSemver{valid: false}
-	}
-	major, err := strconv.Atoi(parts[0])
-	if err != nil || major < 0 {
-		return parsedSemver{valid: false}
-	}
-	minor, err := strconv.Atoi(parts[1])
-	if err != nil || minor < 0 {
-		return parsedSemver{valid: false}
-	}
-	patch := 0
-	if len(parts) == 3 {
-		patch, err = strconv.Atoi(parts[2])
-		if err != nil || patch < 0 {
-			return parsedSemver{valid: false}
-		}
-	}
-
-	res := parsedSemver{
-		valid: true,
-		major: major,
-		minor: minor,
-		patch: patch,
-	}
-	if suffix != "" {
-		if m := gitDescribeRe.FindStringSubmatch(suffix); len(m) == 3 {
-			res.pre = m[1]
-			res.gitCommits, _ = strconv.Atoi(m[2])
-		} else if suffix != "dirty" {
-			res.pre = strings.TrimSuffix(suffix, "-dirty")
-		}
-	}
-	return res
-}
-
 // compareSemver compares two version strings (returning -1, 0, or 1).
-// Supports standard semver (v1.2.3, v1.2.3-rc.1), git-describe offsets (v1.2.3-7-gabc),
-// and development builds ("dev", treated as older than any tagged release).
+// Development builds ("dev") are treated as older than any tagged release.
 func compareSemver(a, b string) int {
-	pa := parseSemver(a)
-	pb := parseSemver(b)
-	if !pa.valid && !pb.valid {
-		return 0
-	}
-	if !pa.valid {
-		return -1
-	}
-	if !pb.valid {
-		return 1
-	}
-	if pa.major != pb.major {
-		return cmpInt(pa.major, pb.major)
-	}
-	if pa.minor != pb.minor {
-		return cmpInt(pa.minor, pb.minor)
-	}
-	if pa.patch != pb.patch {
-		return cmpInt(pa.patch, pb.patch)
-	}
-
-	// Prerelease precedes final release.
-	if pa.pre != pb.pre {
-		if pa.pre == "" {
-			return 1
-		}
-		if pb.pre == "" {
-			return -1
-		}
-		if c := comparePrerelease(pa.pre, pb.pre); c != 0 {
-			return c
-		}
-	}
-
-	if pa.gitCommits != pb.gitCommits {
-		return cmpInt(pa.gitCommits, pb.gitCommits)
-	}
-	return 0
-}
-
-func comparePrerelease(a, b string) int {
-	pa := strings.Split(a, ".")
-	pb := strings.Split(b, ".")
-	n := len(pa)
-	if len(pb) < n {
-		n = len(pb)
-	}
-	for i := 0; i < n; i++ {
-		if pa[i] == pb[i] {
-			continue
-		}
-		na, errA := strconv.Atoi(pa[i])
-		nb, errB := strconv.Atoi(pb[i])
-		switch {
-		case errA == nil && errB == nil:
-			return cmpInt(na, nb)
-		case errA == nil:
-			return -1
-		case errB == nil:
-			return 1
-		default:
-			if pa[i] < pb[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	return cmpInt(len(pa), len(pb))
-}
-
-func cmpInt(a, b int) int {
-	if a < b {
-		return -1
-	}
-	if a > b {
-		return 1
-	}
-	return 0
+	return semver.Compare(a, b, true)
 }
 
 // parseSHA256Sums parses a standard SHA256SUMS.txt file into a map of filename -> lowercase hex digest.

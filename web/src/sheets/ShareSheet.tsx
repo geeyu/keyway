@@ -27,7 +27,8 @@ import { SelectMenu } from '../components/SelectMenu';
 import { ServiceAvatar } from '../components/ServiceAvatar';
 import { api, copyText, fmtTime, lanOrigin, publicOrigin, serviceAccessMode } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
-import { useKeyway } from '../lib/store';
+import { formatSharePath, generateReadablePasscode, normalizeSharePath } from '../lib/shares';
+import { useGatewayData, useNavigation, useOverlayActions, useOverlayState } from '../lib/store';
 import type {
   Service,
   ShareCapability,
@@ -54,51 +55,15 @@ const CAP_OPTIONS: Array<{ value: ShareCapability; label: string; desc: string }
   { value: 'realtime', label: '全功能 + WS', desc: '放行全部 HTTP 方法与 WebSocket' }
 ];
 
-function generateReadablePasscode(length = 6): string {
-  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const bytes = new Uint8Array(length);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  let out = '';
-  for (let i = 0; i < length; i++) {
-    out += alphabet[bytes[i] % alphabet.length];
-  }
-  return out;
-}
-
-function formatSharePath(p?: string): string {
-  if (!p) return '';
-  try {
-    return decodeURIComponent(p);
-  } catch {
-    return p;
-  }
-}
-
-function normalizeSharePath(p?: string): string {
-  const raw = formatSharePath((p || '').trim()).trim();
-  if (!raw || raw === '/') return '';
-  const withLead = raw.startsWith('/') ? raw : `/${raw}`;
-  return withLead.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
-}
-
 /**
  * Unified Keyway v2 Share Creator Sheet (tall & narrow centered dialog on desktop, native sheet on mobile).
  * Cleanly separates Form State vs Created Result State so the sole cobalt CTA never competes with old inputs.
  */
 export function ShareSheet() {
-  const {
-    services,
-    settings,
-    shareCreatorState,
-    closeShareCreator,
-    openSharesManager,
-    bumpSharesRevision,
-    setActiveSharesCount
-  } = useKeyway();
+  const { services, settings, bumpSharesRevision, setActiveSharesCount } = useGatewayData();
+  const { shareCreatorState } = useOverlayState();
+  const { closeShareCreator } = useOverlayActions();
+  const { openSharesManager } = useNavigation();
 
   const { open, preset } = shareCreatorState;
   const isContextualService = Boolean(preset?.service && !preset?.targetURL);

@@ -3,31 +3,23 @@ import {
   Activity,
   ArrowUpDown,
   Gauge,
-  Globe,
-  Lock,
   RefreshCw,
   ScrollText,
-  Shield,
-  Wifi,
   Zap,
   type LucideIcon
 } from 'lucide-react';
 import { GlassIconTile, ServiceAvatar } from '../components/ServiceAvatar';
+import { AccessModeBadge } from '../components/ServiceBadges';
 import { Sparkline } from '../components/Sparkline';
 import { boot, fmtBytes, fmtDuration, fmtNum, serviceAccessMode } from '../lib/api';
-import { accessModeMeta, type GlassTone } from '../lib/icons';
-import { useKeyway } from '../lib/store';
-import type { AccessMode } from '../lib/types';
-
-const PERM_GLYPH: Record<AccessMode, typeof Lock> = {
-  private: Lock,
-  lan: Wifi,
-  lan_only: Shield,
-  public: Globe
-};
+import type { GlassTone } from '../lib/icons';
+import { useGatewayData, useNavigation, useOverlayActions, useTelemetry } from '../lib/store';
 
 export function PulseView() {
-  const { services, health, stats, sseConnected, refreshStats, setDetailSvc, setTab } = useKeyway();
+  const { services } = useGatewayData();
+  const { health, stats, sseConnected, refreshStats } = useTelemetry();
+  const { setTab } = useNavigation();
+  const { setDetailSvc } = useOverlayActions();
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -187,8 +179,6 @@ export function PulseView() {
               const isUp = h?.status === 'up';
               const isDown = h?.status === 'down';
               const mode = serviceAccessMode(row.svc);
-              const meta = accessModeMeta(mode);
-              const PermIcon = PERM_GLYPH[mode];
               return (
                 <button
                   key={row.svc.id}
@@ -204,12 +194,7 @@ export function PulseView() {
                         <span className="truncate text-sm font-semibold tracking-tight text-[var(--color-text-primary)]">
                           {row.svc.name}
                         </span>
-                        <span
-                          className={`hidden h-5 shrink-0 items-center gap-0.5 rounded-full px-2 text-xs font-medium leading-none sm:inline-flex ${meta.toneClass}`}
-                        >
-                          <PermIcon className="h-2.5 w-2.5 shrink-0" strokeWidth={2.2} />
-                          <span>{meta.shortLabel}</span>
-                        </span>
+                        <AccessModeBadge mode={mode} size="xs" className="hidden sm:inline-flex" />
                         <span className="hidden font-mono text-xs text-[var(--color-text-muted)] sm:inline">
                           /p{row.svc.path}/
                         </span>
@@ -236,12 +221,7 @@ export function PulseView() {
                     {/* Row 2: Mobile shows access badge + metrics + sparkline cleanly; desktop shows metrics */}
                     <div className="mt-1 flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span
-                          className={`inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full px-2 text-xs font-medium leading-none sm:hidden ${meta.toneClass}`}
-                        >
-                          <PermIcon className="h-2.5 w-2.5 shrink-0" strokeWidth={2.2} />
-                          <span>{meta.shortLabel}</span>
-                        </span>
+                        <AccessModeBadge mode={mode} size="xs" className="sm:hidden" />
                         <span className="truncate font-mono text-xs text-[var(--color-text-muted)] tabular">
                           {fmtNum(row.requests)} 请求 · {fmtBytes(row.bytes_out)}
                         </span>

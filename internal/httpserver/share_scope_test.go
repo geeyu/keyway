@@ -327,3 +327,174 @@ func TestAPISharesCleanEndpoint(t *testing.T) {
 		t.Fatalf("remaining shares after clean = %+v, want only %s", remaining, kept.ID)
 	}
 }
+
+func TestWave1SecurityHardening(t *testing.T) {
+	srv, st, _ := newTestServer(t, true)
+	h := srv.Handler()
+
+	var seenAuth, seenQuery string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		seenQuery = r.URL.RawQuery
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("OK:" + r.URL.Path))
+	}))
+	defer upstream.Close()
+	host, port := splitHostPort(t, upstream.URL)
+
+	svc, err := st.AddService(domain.Service{
+		Name:       "Reports",
+		Host:       host,
+		Port:       port,
+		Path:       "/reports",
+		AccessMode: domain.AccessPrivate,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = srv.Reload()
+
+	// 1. Directory share MUST NOT escape via Referer to sibling paths.
+	_, dirKey, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Q1 Only",
+		Slug:       "q1-only",
+		TargetType: domain.ShareTargetService,
+		ServiceID:  svc.ID,
+		TargetPath: "/2026-q1/",
+		Network:    domain.ShareNetworkPublic,
+		TTL:        time.Hour,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqEsc := httptest.NewRequest(http.MethodGet, "/secret-q2/data.json", nil)
+	reqEsc.Host = "gw.example.com"
+	reqEsc.Header.Set("Referer", "https://gw.example.com/s/"+dirKey+"/")
+	rrEsc := httptest.NewRecorder()
+	h.ServeHTTP(rrEsc, reqEsc)
+	if rrEsc.Code != http.StatusForbidden {
+		t.Fatalf("directory share Referer escape = %d body=%q, want 403", rrEsc.Code, rrEsc.Body.String())
+	}
+
+	// 2. Cross-host forged Referer MUST be ignored (returns 404, never proxies).
+	reqCross := httptest.NewRequest(http.MethodGet, "/2026-q1/app.js", nil)
+	reqCross.Host = "gw.example.com"
+	reqCross.Header.Set("Referer", "https://evil.example.net/s/"+dirKey+"/")
+	rrCross := httptest.NewRecorder()
+	h.ServeHTTP(rrCross, reqCross)
+	if rrCross.Code == http.StatusOK {
+		t.Fatalf("cross-host Referer unexpectedly proxied: %d", rrCross.Code)
+	}
+
+	// 3. Single-file upstream share MUST block sibling files.
+	_, fileKey, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Single File",
+		Slug:       "single-file",
+		TargetType: domain.ShareTargetUpstream,
+		TargetURL:  upstream.URL + "/reports/a.html",
+		Network:    domain.ShareNetworkPublic,
+		TTL:        time.Hour,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqSib := httptest.NewRequest(http.MethodGet, "/s/"+fileKey+"/b.html", nil)
+	rrSib := httptest.NewRecorder()
+	h.ServeHTTP(rrSib, reqSib)
+	if rrSib.Code != http.StatusForbidden {
+		t.Fatalf("single-file upstream sibling read = %d body=%q, want 403", rrSib.Code, rrSib.Body.String())
+	}
+
+	// 4. Static service subpath symlink escape MUST be rejected with 403.
+	rootDir := t.TempDir()
+	outsideDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outsideDir, "secret.txt"), []byte("TOPSECRET"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outsideDir, filepath.Join(rootDir, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	staticSvc, err := st.AddService(domain.Service{
+		Name:        "Static Vault",
+		Scheme:      domain.SchemeStatic,
+		BackendPath: rootDir,
+		Path:        "/vault",
+		AccessMode:  domain.AccessPrivate,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = srv.Reload()
+	_, symKey, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Symlink Share",
+		Slug:       "sym-escape",
+		TargetType: domain.ShareTargetService,
+		ServiceID:  staticSvc.ID,
+		TargetPath: "/escape/",
+		Network:    domain.ShareNetworkPublic,
+		TTL:        time.Hour,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqSym := httptest.NewRequest(http.MethodGet, "/s/"+symKey+"/secret.txt", nil)
+	rrSym := httptest.NewRecorder()
+	h.ServeHTTP(rrSym, reqSym)
+	if rrSym.Code != http.StatusForbidden {
+		t.Fatalf("static subpath symlink escape = %d body=%q, want 403", rrSym.Code, rrSym.Body.String())
+	}
+
+	// 5. Keyway Access Token (Authorization: Bearer kw_* & ?token=kw_* including percent-encoded/whitespace forms) MUST be stripped.
+	exp := time.Now().Add(time.Hour)
+	_, rawTok, err := st.CreateToken("ci-token", svc.ID, false, &exp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encodedTok := "%6bw_" + strings.TrimPrefix(rawTok, "kw_")
+	reqTok := httptest.NewRequest(http.MethodGet, "/p/reports/check?foo=1&token="+encodedTok, nil)
+	reqTok.Header.Set("Authorization", "Bearer "+rawTok)
+	rrTok := httptest.NewRecorder()
+	h.ServeHTTP(rrTok, reqTok)
+	if rrTok.Code != http.StatusOK {
+		t.Fatalf("token-authed proxy = %d body=%q", rrTok.Code, rrTok.Body.String())
+	}
+	if seenAuth != "" {
+		t.Fatalf("gateway Bearer token leaked to upstream: %q", seenAuth)
+	}
+	if strings.Contains(seenQuery, "kw_") || strings.Contains(seenQuery, "token=") || seenQuery != "foo=1" {
+		t.Fatalf("percent-encoded gateway query token leaked to upstream: %q", seenQuery)
+	}
+}
+
+func TestSSECapReturns503AndShutdownSubsystemsUnblocks(t *testing.T) {
+	hub := newSSEHub()
+	unsubs := make([]func(), 0, maxSSEClients)
+	for i := 0; i < maxSSEClients; i++ {
+		_, unsub, ok := hub.subscribe()
+		if !ok {
+			t.Fatalf("expected client %d to subscribe", i)
+		}
+		unsubs = append(unsubs, unsub)
+	}
+	if _, _, ok := hub.subscribe(); ok {
+		t.Fatal("expected subscribe to reject above maxSSEClients")
+	}
+	unsubs[0]()
+	ch, unsubExtra, ok := hub.subscribe()
+	if !ok {
+		t.Fatal("expected subscribe to succeed after freeing slot")
+	}
+	defer unsubExtra()
+	hub.closeAll()
+	select {
+	case _, open := <-ch:
+		if open {
+			t.Fatal("expected channel closed after closeAll")
+		}
+	case <-time.After(200 * time.Millisecond):
+		t.Fatal("channel did not close promptly on closeAll")
+	}
+	for _, u := range unsubs {
+		u()
+	}
+}

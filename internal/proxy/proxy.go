@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -51,13 +52,41 @@ type ForwardContext struct {
 }
 
 // Engine executes reverse-proxy forwarding with shared transports, safe dialing,
-// shared per-service bandwidth throttling, and runtime metrics.
+// pooled copy buffers, shared per-service bandwidth throttling, and runtime metrics.
 type Engine struct {
 	dialer            *SafeDialer
 	transport         *http.Transport
 	insecureTransport *http.Transport
+	bufPool           *byteBufferPool
 	bwPool            *BandwidthPool
 	stats             *stats.Collector
+}
+
+type byteBufferPool struct {
+	pool sync.Pool
+}
+
+func newByteBufferPool() *byteBufferPool {
+	return &byteBufferPool{
+		pool: sync.Pool{
+			New: func() any {
+				b := make([]byte, 32*1024)
+				return &b
+			},
+		},
+	}
+}
+
+func (p *byteBufferPool) Get() []byte {
+	return *p.pool.Get().(*[]byte)
+}
+
+func (p *byteBufferPool) Put(b []byte) {
+	if cap(b) < 32*1024 {
+		return
+	}
+	b = b[:32*1024]
+	p.pool.Put(&b)
 }
 
 // NewEngine builds a proxy Engine bound to dialer and stats collector.
@@ -79,6 +108,7 @@ func NewEngine(dialer *SafeDialer, collector *stats.Collector) *Engine {
 		dialer:            dialer,
 		transport:         baseTransport(false),
 		insecureTransport: baseTransport(true),
+		bufPool:           newByteBufferPool(),
 		bwPool:            NewBandwidthPool(),
 		stats:             collector,
 	}
@@ -99,10 +129,16 @@ func (e *Engine) Close() {
 	e.insecureTransport.CloseIdleConnections()
 }
 
-// Forward proxies request r to svc with all rewriting, cookie stripping, SSO,
+// Forward proxies request r to svc with all rewriting, cookie/token stripping, SSO,
 // throttling, and metrics applied.
 func (e *Engine) Forward(w http.ResponseWriter, r *http.Request, svc *domain.Service, fc ForwardContext) {
-	sc := e.stats.ServiceFor(svc.ID, svc.Name, svc.Path)
+	statID, statName, statPath := svc.ID, svc.Name, svc.Path
+	if fc.ShareScope != "" && strings.HasPrefix(svc.ID, "sh_") {
+		// Group decoupled ad-hoc share traffic into a single bounded bucket so ephemeral
+		// share IDs never leak into per-service stats or get dropped on service reload.
+		statID, statName, statPath = "__shares__", "对外分享流量", domain.SharePrefix+"/"
+	}
+	sc := e.stats.ServiceFor(statID, statName, statPath)
 	cw := &countingResponseWriter{ResponseWriter: w}
 	var bytesIn atomic.Int64
 	failed := false
@@ -128,6 +164,7 @@ func (e *Engine) Forward(w http.ResponseWriter, r *http.Request, svc *domain.Ser
 
 	rp := &httputil.ReverseProxy{
 		Transport:     e.pickTransport(svc),
+		BufferPool:    e.bufPool,
 		FlushInterval: -1, // immediate flush for SSE / LLM streams
 		ErrorLog:      log.New(io.Discard, "", 0),
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -143,13 +180,14 @@ func (e *Engine) Forward(w http.ResponseWriter, r *http.Request, svc *domain.Ser
 			}
 			pr.Out.URL.RawPath = ""
 
-			// Strip Accept-Encoding only when HTML injection might actually happen
-			// and the path is not clearly a static asset.
-			if needsHTMLRewrite && !isLikelyNonHTML(pr.Out.URL.Path) {
+			// Strip Accept-Encoding only when HTML injection might actually happen,
+			// the path is not clearly a static asset, and the client accepts HTML
+			// (preserving upstream gzip/br compression for JSON/API fetch requests).
+			if needsHTMLRewrite && !isLikelyNonHTML(pr.Out.URL.Path) && acceptsHTML(pr.In.Header.Get("Accept")) {
 				pr.Out.Header.Del("Accept-Encoding")
 			}
 
-			// Strip ALL gateway cookies (session, 2FA pending/setup, route cookies).
+			// Strip ALL gateway cookies (session, 2FA pending/setup, share unlock/visit, route cookies).
 			if cookie := pr.In.Header.Get("Cookie"); cookie != "" {
 				cleaned := auth.StripGatewayCookies(cookie)
 				if cleaned == "" {
@@ -158,6 +196,10 @@ func (e *Engine) Forward(w http.ResponseWriter, r *http.Request, svc *domain.Ser
 					pr.Out.Header.Set("Cookie", cleaned)
 				}
 			}
+
+			// Strip Keyway gateway access tokens (Authorization: Bearer kw_* and ?token=kw_*)
+			// so global/scoped gateway credentials NEVER leak into upstream app logs or Referers.
+			stripGatewayTokens(pr.Out)
 
 			// Never forward client-spoofed XFF; emit verified client IP and gateway origin.
 			pr.Out.Header.Set("X-Forwarded-For", fc.ClientIP)
@@ -279,7 +321,7 @@ func (e *Engine) Forward(w http.ResponseWriter, r *http.Request, svc *domain.Ser
 				return
 			}
 			failed = true
-			log.Printf("[keyway] proxy error service=%s path=%s err=%v", svc.ID, req.URL.Path, err)
+			log.Printf("proxy error service=%s path=%s err=%v", svc.ID, req.URL.Path, err)
 			msg := err.Error()
 			switch {
 			case strings.Contains(msg, "connection refused"):
@@ -320,6 +362,48 @@ func applySSOHeaders(out http.Header, userHeader, hmacSecret, username string) {
 		mac := hmac.New(sha256.New, []byte(hmacSecret))
 		mac.Write([]byte(SSOSignaturePrefix + username))
 		out.Set(userHeader+"-Signature", base64.RawURLEncoding.EncodeToString(mac.Sum(nil)))
+	}
+}
+
+// acceptsHTML reports whether the client's Accept header can consume an HTML document
+// (empty Accept or */* or text/html), so JSON/API fetch requests keep upstream compression.
+func acceptsHTML(accept string) bool {
+	a := strings.ToLower(strings.TrimSpace(accept))
+	if a == "" {
+		return true
+	}
+	return strings.Contains(a, "text/html") || strings.Contains(a, "*/*")
+}
+
+// stripGatewayTokens removes Keyway-issued Bearer / query access tokens (kw_*) before
+// forwarding requests upstream while leaving unrelated app credentials untouched.
+func stripGatewayTokens(req *http.Request) {
+	if authHdr := strings.TrimSpace(req.Header.Get("Authorization")); len(authHdr) > 7 && strings.EqualFold(authHdr[:7], "Bearer ") {
+		if strings.HasPrefix(strings.TrimSpace(authHdr[7:]), "kw_") {
+			req.Header.Del("Authorization")
+		}
+	}
+	if req.URL != nil && req.URL.RawQuery != "" {
+		q := req.URL.Query()
+		if vals, ok := q["token"]; ok {
+			kept := make([]string, 0, len(vals))
+			removed := false
+			for _, v := range vals {
+				if strings.HasPrefix(strings.TrimSpace(v), "kw_") {
+					removed = true
+					continue
+				}
+				kept = append(kept, v)
+			}
+			if removed {
+				if len(kept) == 0 {
+					q.Del("token")
+				} else {
+					q["token"] = kept
+				}
+				req.URL.RawQuery = q.Encode()
+			}
+		}
 	}
 }
 

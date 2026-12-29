@@ -13,8 +13,6 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
-	"github.com/geeyu/keyway/internal/domain"
-
 	_ "modernc.org/sqlite"
 )
 
@@ -149,10 +147,15 @@ CREATE INDEX IF NOT EXISTS idx_audit_action_ts ON audit_events(action, ts DESC);
 `
 
 // Store is the single SQLite-backed persistence store for Keyway.
+// Writes are serialized on db (MaxOpenConns=1) under mu, while concurrent reads
+// use a separate read-only WAL connection pool (readDB) so traffic never blocks
+// behind write transactions.
 type Store struct {
 	db     *sql.DB
+	readDB *sql.DB
 	path   string
 	mu     sync.Mutex
+	closed bool
 	audits int64 // write counter for periodic retention pruning
 }
 
@@ -170,15 +173,15 @@ func Open(dataDir string) (*Store, error) {
 		_ = os.Chmod(dbPath, 0600)
 	}
 
-	dsn := dbPath + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)"
-	db, err := sql.Open("sqlite", dsn)
+	writeDSN := dbPath + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)"
+	db, err := sql.Open("sqlite", writeDSN)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
-	// Single connection serialises in-process SQLite access and avoids SQLITE_BUSY.
+	// Single writer connection serializes writes and avoids SQLITE_BUSY.
 	db.SetMaxOpenConns(1)
 
-	s := &Store{db: db, path: dbPath}
+	s := &Store{db: db, readDB: db, path: dbPath}
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, err
@@ -191,23 +194,65 @@ func Open(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+
+	// Open a dedicated read-only WAL connection pool after migrations so concurrent
+	// lookups (proxy auth, share resolution, audit queries) never contend on the writer.
+	readDSN := dbPath + "?_pragma=busy_timeout(5000)&_pragma=query_only(1)&_pragma=synchronous(NORMAL)&_pragma=foreign_keys(1)"
+	rdb, err := sql.Open("sqlite", readDSN)
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("open sqlite read pool: %w", err)
+	}
+	rdb.SetMaxOpenConns(4)
+	rdb.SetMaxIdleConns(4)
+	if err := rdb.Ping(); err != nil {
+		rdb.Close()
+		db.Close()
+		return nil, fmt.Errorf("ping sqlite read pool: %w", err)
+	}
+	s.readDB = rdb
 	return s, nil
 }
 
 // Path returns the filesystem path of the SQLite database file.
 func (s *Store) Path() string { return s.path }
 
-// Close checkpoints WAL cleanly and closes the database handle.
+// Close checkpoints WAL cleanly and closes both reader and writer pools.
+// Handles are left non-nil so any racing caller observes sql.ErrConnDone rather
+// than a nil-pointer dereference.
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.db == nil {
+	if s.closed {
 		return nil
 	}
+	s.closed = true
+	var rerr error
+	if s.readDB != nil && s.readDB != s.db {
+		rerr = s.readDB.Close()
+	}
 	_, _ = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
-	err := s.db.Close()
-	s.db = nil
-	return err
+	werr := s.db.Close()
+	if werr != nil {
+		return werr
+	}
+	return rerr
+}
+
+// RunMaintenance performs periodic low-priority cleanup of stale expired/revoked
+// sessions and long-expired shares, and updates SQLite query planner statistics.
+func (s *Store) RunMaintenance() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	now := time.Now().UTC()
+	sessCutoff := now.Add(-30 * 24 * time.Hour).Format(time.RFC3339)
+	_, _ = s.db.Exec(`DELETE FROM sessions WHERE expires_at < ? OR (revoked_at != '' AND revoked_at < ?)`, sessCutoff, sessCutoff)
+	shareCutoff := now.Add(-7 * 24 * time.Hour).Format(time.RFC3339)
+	_, _ = s.db.Exec(`DELETE FROM share_links WHERE expires_at != '' AND expires_at <= ?`, shareCutoff)
+	_, _ = s.db.Exec(`PRAGMA optimize`)
 }
 
 // DataVersion returns SQLite's PRAGMA data_version, which increments whenever
@@ -549,6 +594,3 @@ func parseOptTime(s string) *time.Time {
 	}
 	return &t
 }
-
-// Ensure unused domain import stays valid if needed.
-var _ = domain.DefaultPort

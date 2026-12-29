@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"sort"
 	"sync"
 	"time"
 )
@@ -86,12 +87,31 @@ func (l *RateLimiter) sweepIfLargeLocked() {
 			l.failures[k] = kept
 		}
 	}
-	excess := len(l.failures) - maxLimiterKeys
-	for k := range l.failures {
-		if excess <= 0 {
-			break
+	if len(l.failures) <= maxLimiterKeys {
+		return
+	}
+	// Batch-evict down to 90% capacity (lowest-count / oldest entries first) so an
+	// IP-flood attacker can neither evict actively blocked keys nor trigger O(N log N)
+	// full sorts on every subsequent request.
+	targetCap := maxLimiterKeys * 9 / 10
+	excess := len(l.failures) - targetCap
+	type candidate struct {
+		key      string
+		count    int
+		lastSeen time.Time
+	}
+	cands := make([]candidate, 0, len(l.failures))
+	for k, times := range l.failures {
+		last := times[len(times)-1]
+		cands = append(cands, candidate{key: k, count: len(times), lastSeen: last})
+	}
+	sort.Slice(cands, func(i, j int) bool {
+		if cands[i].count != cands[j].count {
+			return cands[i].count < cands[j].count
 		}
-		delete(l.failures, k)
-		excess--
+		return cands[i].lastSeen.Before(cands[j].lastSeen)
+	})
+	for i := 0; i < excess && i < len(cands); i++ {
+		delete(l.failures, cands[i].key)
 	}
 }

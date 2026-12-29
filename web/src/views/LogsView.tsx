@@ -29,7 +29,7 @@ import {
   RESULT_LABELS
 } from '../lib/api';
 import type { GlassTone } from '../lib/icons';
-import { useKeyway } from '../lib/store';
+import { useSearch } from '../lib/store';
 import type { AuditEvent } from '../lib/types';
 
 const PAGE_SIZE = 25;
@@ -50,7 +50,7 @@ const RESULT_TABS: Array<{ value: string; label: string }> = [
 ];
 
 export function LogsView() {
-  const { searchQuery, setSearchQuery } = useKeyway();
+  const { searchQuery, setSearchQuery } = useSearch();
 
   const [debouncedQ, setDebouncedQ] = useState(searchQuery.trim());
   const [resultFilter, setResultFilter] = useState('');

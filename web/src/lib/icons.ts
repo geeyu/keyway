@@ -26,6 +26,7 @@ import {
   KeyRound,
   Layers,
   Link2,
+  Lock,
   Mail,
   MessageSquare,
   Mic,
@@ -45,6 +46,7 @@ import {
   Sparkles,
   Terminal,
   Webhook,
+  Wifi,
   Workflow,
   Wrench,
   type LucideIcon
@@ -263,6 +265,7 @@ export interface AccessModeMeta {
   shortLabel: string;
   badge: string;
   desc: string;
+  Icon: LucideIcon;
   toneClass: string;
   activeSegmentClass: string;
 }
@@ -274,6 +277,7 @@ export const ACCESS_MODES: AccessModeMeta[] = [
     shortLabel: '私密',
     badge: '仅本人',
     desc: '公网与内网均需登录或令牌，可随时签发对外分享',
+    Icon: Lock,
     toneClass: 'border border-[var(--color-border-subtle)] bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]',
     activeSegmentClass: 'text-[var(--color-text-primary)]'
   },
@@ -283,6 +287,7 @@ export const ACCESS_MODES: AccessModeMeta[] = [
     shortLabel: '内网免登',
     badge: '内网免登',
     desc: '局域网 / 节点小宝直连免登，公网访问仍需本人登录',
+    Icon: Wifi,
     toneClass: 'border border-blue-200 bg-[var(--color-accent-primary-soft)] text-[var(--color-accent-primary)]',
     activeSegmentClass: 'text-[var(--color-accent-primary)]'
   },
@@ -292,6 +297,7 @@ export const ACCESS_MODES: AccessModeMeta[] = [
     shortLabel: '仅限内网',
     badge: '仅限内网',
     desc: '仅局域网 / 组网免登直通，禁止通过公网域名访问',
+    Icon: Shield,
     toneClass: 'border border-emerald-200 bg-[var(--color-accent-ok-soft)] text-[var(--color-accent-ok)]',
     activeSegmentClass: 'text-[var(--color-accent-ok)]'
   },
@@ -301,6 +307,7 @@ export const ACCESS_MODES: AccessModeMeta[] = [
     shortLabel: '公开',
     badge: '公开',
     desc: '公网与内网任何人无需登录即可直访 HTTP 页面',
+    Icon: Globe,
     toneClass: 'border border-amber-200 bg-[var(--color-accent-warn-soft)] text-[var(--color-accent-warn)]',
     activeSegmentClass: 'text-[var(--color-accent-warn)]'
   }

@@ -637,6 +637,11 @@ func ParseCookies(cookieHeader string) map[string]string {
 
 // ---- trusted proxy / client IP / scheme / CSRF ----
 
+// FromTrustedProxy reports whether r arrived from the configured trusted reverse proxy CIDR.
+func (a *Authenticator) FromTrustedProxy(r *http.Request) bool {
+	return a.fromTrustedProxy(r)
+}
+
 func (a *Authenticator) fromTrustedProxy(r *http.Request) bool {
 	a.mu.RLock()
 	tp := a.trustedProxy
@@ -654,16 +659,38 @@ func (a *Authenticator) fromTrustedProxy(r *http.Request) bool {
 
 // ClientIP returns the verified client IP, honoring X-Forwarded-For / X-Real-IP
 // only when the TCP peer is inside the configured trusted proxy CIDR.
+// Walks X-Forwarded-For right-to-left skipping trusted proxy hops so a client
+// cannot spoof leftmost entries to bypass rate limits or suppress login alerts.
 func (a *Authenticator) ClientIP(r *http.Request) string {
-	if a.fromTrustedProxy(r) {
+	a.mu.RLock()
+	tp := a.trustedProxy
+	a.mu.RUnlock()
+
+	if tp != nil && a.fromTrustedProxy(r) {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			parts := strings.Split(xff, ",")
-			if ip := strings.TrimSpace(parts[0]); ip != "" {
-				return ip
+			var fallback string
+			for i := len(parts) - 1; i >= 0; i-- {
+				cand := strings.TrimSpace(parts[i])
+				ip := net.ParseIP(cand)
+				if ip == nil {
+					continue
+				}
+				if fallback == "" {
+					fallback = ip.String()
+				}
+				if !tp.Contains(ip) {
+					return ip.String()
+				}
+			}
+			if fallback != "" {
+				return fallback
 			}
 		}
 		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
-			return xri
+			if ip := net.ParseIP(xri); ip != nil {
+				return ip.String()
+			}
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

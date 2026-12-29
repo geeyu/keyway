@@ -20,13 +20,12 @@ func newSSEHub() *sseHub {
 	return &sseHub{clients: make(map[chan []byte]struct{})}
 }
 
-func (h *sseHub) subscribe() (chan []byte, func()) {
+func (h *sseHub) subscribe() (chan []byte, func(), bool) {
 	ch := make(chan []byte, 16)
 	h.mu.Lock()
 	if h.closed || len(h.clients) >= maxSSEClients {
 		h.mu.Unlock()
-		close(ch)
-		return ch, func() {}
+		return nil, func() {}, false
 	}
 	h.clients[ch] = struct{}{}
 	h.mu.Unlock()
@@ -38,7 +37,7 @@ func (h *sseHub) subscribe() (chan []byte, func()) {
 			close(ch)
 		}
 		h.mu.Unlock()
-	}
+	}, true
 }
 
 func (h *sseHub) broadcast(event string, payload any) {
@@ -88,7 +87,12 @@ func (s *Server) handleAPIEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ch, unsub := s.sse.subscribe()
+	ch, unsub, subscribed := s.sse.subscribe()
+	if !subscribed {
+		w.Header().Set("Retry-After", "5")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "实时通道连接数已达上限，请稍后重试"})
+		return
+	}
 	defer unsub()
 
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")

@@ -79,7 +79,7 @@ func (s *Store) CreateToken(name, serviceID string, allowWS bool, expiresAt *tim
 
 // ListTokens returns all access tokens (hashes omitted in JSON).
 func (s *Store) ListTokens() ([]domain.AccessToken, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.readDB.Query(`
 		SELECT id, name, token_hash, service_id, allow_ws, expires_at, last_used_at, created_at
 		FROM access_tokens ORDER BY created_at DESC, id DESC`)
 	if err != nil {
@@ -121,7 +121,7 @@ func (s *Store) VerifyToken(rawToken string) (*domain.AccessToken, error) {
 		lastUsed string
 		created  string
 	)
-	err := s.db.QueryRow(`
+	err := s.readDB.QueryRow(`
 		SELECT id, name, token_hash, service_id, allow_ws, expires_at, last_used_at, created_at
 		FROM access_tokens WHERE token_hash = ?`, hash,
 	).Scan(&tok.ID, &tok.Name, &tok.TokenHash, &tok.ServiceID, &allowWS, &expStr, &lastUsed, &created)

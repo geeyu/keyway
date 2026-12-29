@@ -18,6 +18,7 @@ import (
 
 	"github.com/geeyu/keyway/internal/auth"
 	"github.com/geeyu/keyway/internal/domain"
+	"github.com/geeyu/keyway/internal/proxy"
 	"github.com/geeyu/keyway/internal/push"
 	"github.com/geeyu/keyway/internal/storage"
 	"github.com/geeyu/keyway/internal/sysports"
@@ -123,12 +124,24 @@ func defaultDataDir() string {
 	if v := strings.TrimSpace(os.Getenv("KEYWAY_DATA_DIR")); v != "" {
 		return v
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		wd, _ := os.Getwd()
-		return filepath.Join(wd, "data")
+	if dir := detectDaemonDataDir(); dir != "" {
+		return dir
 	}
-	return filepath.Join(filepath.Dir(exe), "data")
+	if exe, err := os.Executable(); err == nil {
+		exeData := filepath.Join(filepath.Dir(exe), "data")
+		if _, serr := os.Stat(filepath.Join(exeData, storage.DBFileName)); serr == nil {
+			return exeData
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".local", "share", "keyway")
+	}
+	wd, _ := os.Getwd()
+	return filepath.Join(wd, "data")
+}
+
+func cliSelfCheck() domain.HostCheckFunc {
+	return proxy.NewSafeDialer(detectDaemonPort()).AssertNotSelfTarget
 }
 
 // ---- account CLI commands (all operate directly on SQLite) ----
@@ -220,6 +233,7 @@ func runPasswd(args []string) error {
 	if _, err := st.UpdateOwnerPassword(hash); err != nil {
 		return err
 	}
+	_ = st.ClearTrackedSessions()
 	_ = st.LogAudit(domain.AuditEvent{
 		Action: domain.ActionPasswordChanged,
 		Target: owner.Username,
@@ -253,6 +267,7 @@ func run2FAReset(args []string) error {
 	if _, err := st.UpdateOwnerTOTP("", true); err != nil {
 		return err
 	}
+	_ = st.ClearTrackedSessions()
 	_ = st.LogAudit(domain.AuditEvent{
 		Action: domain.ActionTwoFAReset,
 		Target: owner.Username,
@@ -388,7 +403,7 @@ func runServiceCmd(args []string) error {
 			Category:           *category,
 			HealthPath:         *healthPath,
 			Icon:               *icon,
-		}, nil)
+		}, cliSelfCheck())
 		if err != nil {
 			return err
 		}
@@ -472,7 +487,7 @@ func runServiceCmd(args []string) error {
 		}
 		defer st.Close()
 
-		updated, err := st.UpdateService(targetID, patch, nil)
+		updated, err := st.UpdateService(targetID, patch, cliSelfCheck())
 		if err != nil {
 			return err
 		}

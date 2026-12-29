@@ -11,7 +11,7 @@ import {
 import { toast } from 'sonner';
 import { copyText } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
-import { useKeyway } from '../lib/store';
+import { useOverlayActions } from '../lib/store';
 import { GlassSheet } from '../components/GlassSheet';
 import { SelectMenu } from '../components/SelectMenu';
 import { GlassIconTile } from '../components/ServiceAvatar';
@@ -121,7 +121,7 @@ export function ShipitNativeView({
   backSignal,
   onNavChange
 }: NativeModuleProps) {
-  const { confirm } = useKeyway();
+  const { confirm } = useOverlayActions();
   const [apps, setApps] = useState<ShipitApp[]>([]);
   const [jobs, setJobs] = useState<ShipitJob[]>([]);
   const [tokenInfo, setTokenInfo] = useState<TokenStatus | null>(null);
@@ -215,13 +215,34 @@ export function ShipitNativeView({
     }
   }, [backSignal, selectedAppName]);
 
+  const clusterGroups = useMemo(() => {
+    const byCluster = new Map<string, { cluster: string; env: string; isProd: boolean; apps: ShipitApp[] }>();
+    for (const a of apps) {
+      const cluster = (a.target?.cluster || 'default').trim();
+      const env = (a.target?.env || '').trim();
+      const isProd = /prod|prd|online|live/i.test(env) || (!/test|dev|stag|qa/i.test(cluster) && Boolean(a.target?.cluster) && /prod|meta/i.test(cluster));
+      const existing = byCluster.get(cluster);
+      if (existing) {
+        existing.apps.push(a);
+      } else {
+        byCluster.set(cluster, { cluster, env, isProd, apps: [a] });
+      }
+    }
+    return Array.from(byCluster.values()).sort((a, b) => Number(a.isProd) - Number(b.isProd));
+  }, [apps]);
+
+  const clusterSummary = useMemo(() => {
+    if (clusterGroups.length === 0) return '发布台';
+    return clusterGroups.map((g) => g.cluster).join(' / ');
+  }, [clusterGroups]);
+
   useEffect(() => {
     if (selectedAppName) {
       onNavChange({ subTitle: selectedAppName, canBack: true, backLabel: '应用清单' });
     } else {
-      onNavChange({ subTitle: 'cloud-test / meta-xwx', canBack: false });
+      onNavChange({ subTitle: clusterSummary, canBack: false });
     }
-  }, [selectedAppName, onNavChange]);
+  }, [selectedAppName, clusterSummary, onNavChange]);
 
   // Load build/release history when opening detail
   useEffect(() => {
@@ -380,14 +401,6 @@ export function ShipitNativeView({
     }
   };
 
-  const testApps = useMemo(
-    () => apps.filter((a) => !a.target || a.target.cluster === 'cloud-test'),
-    [apps]
-  );
-  const prodApps = useMemo(
-    () => apps.filter((a) => a.target && a.target.cluster !== 'cloud-test'),
-    [apps]
-  );
   const selectedApp = useMemo(
     () => (selectedAppName ? apps.find((a) => a.name === selectedAppName) || null : null),
     [selectedAppName, apps]
@@ -574,8 +587,15 @@ export function ShipitNativeView({
             </div>
           ) : (
             <>
-              {testApps.length > 0 && renderGroup(testApps, '测试环境 · cloud-test', false)}
-              {prodApps.length > 0 && renderGroup(prodApps, '生产集群 · meta-xwx', true)}
+              {clusterGroups.map((g) => (
+                <div key={g.cluster}>
+                  {renderGroup(
+                    g.apps,
+                    `${g.isProd ? '生产集群' : '测试环境'} · ${g.cluster}`,
+                    g.isProd
+                  )}
+                </div>
+              ))}
             </>
           )}
         </div>

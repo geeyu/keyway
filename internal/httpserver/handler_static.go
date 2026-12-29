@@ -31,7 +31,12 @@ func (s *Server) serveStaticService(w http.ResponseWriter, r *http.Request, matc
 	}
 
 	if !strings.HasPrefix(match.Prefix, domain.SharePrefix+"/") {
-		setGatewaySecurityHeaders(w)
+		// Allow Keyway's own same-origin Workspace & /_/app/<slug> shell to frame local
+		// static services cleanly while blocking third-party clickjacking.
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 

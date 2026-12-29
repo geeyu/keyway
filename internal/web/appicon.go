@@ -2,6 +2,8 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"image"
 	"image/color"
 	_ "image/gif"
@@ -9,10 +11,19 @@ import (
 	"image/png"
 	"io/fs"
 	"math"
+	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/geeyu/keyway/internal/domain"
+)
+
+const maxCachedServiceIcons = 128
+
+var (
+	serviceIconCacheMu sync.RWMutex
+	serviceIconCache   = make(map[string][]byte)
 )
 
 type iconPalette struct {
@@ -188,6 +199,40 @@ func RenderServiceAppIconPNG(size int, svc domain.Service, rawFavicon []byte) []
 	if size > 512 {
 		size = 512
 	}
+
+	h := sha256.New()
+	h.Write([]byte(strconv.Itoa(size)))
+	h.Write([]byte{0})
+	h.Write([]byte(strings.TrimSpace(svc.Icon)))
+	h.Write([]byte{0})
+	h.Write([]byte(svc.Name))
+	h.Write([]byte{0})
+	h.Write([]byte(svc.Category))
+	h.Write([]byte{0})
+	h.Write([]byte(svc.Path))
+	h.Write([]byte{0})
+	h.Write(rawFavicon)
+	cacheKey := hex.EncodeToString(h.Sum(nil))
+
+	serviceIconCacheMu.RLock()
+	if cached, ok := serviceIconCache[cacheKey]; ok {
+		serviceIconCacheMu.RUnlock()
+		return cached
+	}
+	serviceIconCacheMu.RUnlock()
+
+	pngBytes := renderServiceAppIconPNGUncached(size, svc, rawFavicon)
+
+	serviceIconCacheMu.Lock()
+	if len(serviceIconCache) >= maxCachedServiceIcons {
+		serviceIconCache = make(map[string][]byte, maxCachedServiceIcons/2)
+	}
+	serviceIconCache[cacheKey] = pngBytes
+	serviceIconCacheMu.Unlock()
+	return pngBytes
+}
+
+func renderServiceAppIconPNGUncached(size int, svc domain.Service, rawFavicon []byte) []byte {
 
 	spec := strings.TrimSpace(svc.Icon)
 

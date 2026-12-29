@@ -27,68 +27,29 @@ import {
   SwipeActionRow,
   type SwipeAction
 } from '../components/native/NativePrimitives';
-import { api, copyText, fmtTime, lanOrigin, publicOrigin } from '../lib/api';
+import { api, copyText, lanOrigin, publicOrigin } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
-import { useKeyway } from '../lib/store';
-import type { Service, ShareCapability, ShareLink } from '../lib/types';
+import {
+  CAP_LABELS,
+  formatExpiryShort,
+  formatSharePath,
+  formatUsage,
+  isShareExhausted
+} from '../lib/shares';
+import { useGatewayData, useNavigation, useOverlayActions, useSearch } from '../lib/store';
+import type { Service, ShareLink } from '../lib/types';
 
 type FilterMode = 'all' | 'service' | 'upstream' | 'static' | 'lan' | 'passcode' | 'permanent';
-
-const CAP_LABELS: Record<ShareCapability, string> = {
-  readonly: '只读',
-  interactive: '可写',
-  realtime: '实时 WS'
-};
-
-function formatSharePath(p?: string): string {
-  if (!p) return '';
-  try {
-    return decodeURIComponent(p);
-  } catch {
-    return p;
-  }
-}
-
-function isShareExhausted(sh: ShareLink): boolean {
-  return sh.max_uses > 0 && sh.used_count >= sh.max_uses;
-}
-
-function formatExpiryShort(iso?: string): string {
-  if (!iso) return '永久有效';
-  const target = new Date(iso).getTime();
-  if (Number.isNaN(target)) return fmtTime(iso);
-  const diffMs = target - Date.now();
-  if (diffMs <= 0) return '已过期';
-  const diffMin = Math.floor(diffMs / 60000);
-  if (diffMin < 60) return `剩余 ${Math.max(1, diffMin)} 分钟`;
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 48) return `剩余 ${diffHours} 小时`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays <= 60) return `剩余 ${diffDays} 天`;
-  return `截止 ${fmtTime(iso).slice(0, 16)}`;
-}
-
-function formatUsage(sh: ShareLink): string {
-  return sh.max_uses > 0 ? `${sh.used_count} / ${sh.max_uses}` : `${sh.used_count} / 不限`;
-}
 
 /**
  * Keyway v2 First-Class Shares Center (#shares):
  * Unified command deck for all decoupled /s/<key>/ proxy & static shares.
  */
 export function SharesView() {
-  const {
-    services,
-    settings,
-    searchQuery,
-    setSearchQuery,
-    sharesRevision,
-    setActiveSharesCount,
-    sharesServiceFilter,
-    setSharesServiceFilter,
-    openNewShare,
-    confirm
-  } = useKeyway();
+  const { services, settings, sharesRevision, setActiveSharesCount } = useGatewayData();
+  const { sharesServiceFilter, setSharesServiceFilter } = useNavigation();
+  const { searchQuery, setSearchQuery } = useSearch();
+  const { openNewShare, confirm } = useOverlayActions();
 
   const [items, setItems] = useState<ShareLink[]>([]);
   const [loading, setLoading] = useState(true);

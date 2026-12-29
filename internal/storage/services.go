@@ -19,7 +19,7 @@ const serviceCols = `
 
 // ListServices returns all services ordered by sort_order, id.
 func (s *Store) ListServices() ([]domain.Service, error) {
-	rows, err := s.db.Query(`SELECT ` + serviceCols + ` FROM services ORDER BY sort_order ASC, id ASC`)
+	rows, err := s.readDB.Query(`SELECT ` + serviceCols + ` FROM services ORDER BY sort_order ASC, id ASC`)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
@@ -29,7 +29,7 @@ func (s *Store) ListServices() ([]domain.Service, error) {
 
 // GetService returns a single service by ID, or (nil, nil) if not found.
 func (s *Store) GetService(id string) (*domain.Service, error) {
-	row := s.db.QueryRow(`SELECT `+serviceCols+` FROM services WHERE id = ?`, id)
+	row := s.readDB.QueryRow(`SELECT `+serviceCols+` FROM services WHERE id = ?`, id)
 	svc, err := scanServiceRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -58,7 +58,7 @@ func (s *Store) ResolveService(idOrPath string) (*domain.Service, error) {
 	if p == "/" {
 		return nil, nil
 	}
-	row := s.db.QueryRow(`SELECT `+serviceCols+` FROM services WHERE path = ?`, p)
+	row := s.readDB.QueryRow(`SELECT `+serviceCols+` FROM services WHERE path = ?`, p)
 	svc, err := scanServiceRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -69,51 +69,30 @@ func (s *Store) ResolveService(idOrPath string) (*domain.Service, error) {
 	return &svc, nil
 }
 
-// FindServiceByBackend locates an existing service matching scheme/host/port (for http/https)
-// or scheme="static" + backendPath. Used by `keyway share url|port|file` to reuse existing
-// routes cleanly instead of creating duplicates.
-func (s *Store) FindServiceByBackend(scheme, host string, port int, backendPath string) (*domain.Service, error) {
-	svcs, err := s.ListServices()
-	if err != nil {
-		return nil, err
-	}
-	sc := strings.ToLower(strings.TrimSpace(scheme))
+// AddService validates, assigns ID/path/sort_order, and inserts a service in a transaction.
+// Slow network/DNS selfCheck runs before acquiring the write lock or SQLite transaction.
+func (s *Store) AddService(svc domain.Service, selfCheck domain.HostCheckFunc) (domain.Service, error) {
+	sc := strings.ToLower(strings.TrimSpace(svc.Scheme))
 	if sc == "" {
 		sc = "http"
 	}
-	if sc == domain.SchemeStatic {
-		want := strings.TrimRight(strings.TrimSpace(backendPath), "/")
-		for i := range svcs {
-			if svcs[i].Scheme == domain.SchemeStatic && strings.TrimRight(svcs[i].BackendPath, "/") == want {
-				cp := svcs[i]
-				return &cp, nil
-			}
+	if sc != domain.SchemeStatic && selfCheck != nil {
+		host := strings.TrimSpace(svc.Host)
+		if host == "" {
+			host = "127.0.0.1"
 		}
-		return nil, nil
+		if err := domain.ValidateHost(host); err != nil {
+			return domain.Service{}, err
+		}
+		if svc.Port < 1 || svc.Port > 65535 {
+			return domain.Service{}, fmt.Errorf("%w: port must be between 1 and 65535", domain.ErrInvalidInput)
+		}
+		if err := selfCheck(host, svc.Port); err != nil {
+			return domain.Service{}, err
+		}
+		selfCheck = nil
 	}
 
-	h := strings.ToLower(strings.TrimSpace(host))
-	isLoopback := h == "127.0.0.1" || h == "localhost" || h == "::1"
-	for i := range svcs {
-		if svcs[i].Scheme != sc || svcs[i].Port != port {
-			continue
-		}
-		sh := strings.ToLower(strings.TrimSpace(svcs[i].Host))
-		hostMatch := sh == h || (isLoopback && (sh == "127.0.0.1" || sh == "localhost" || sh == "::1"))
-		if !hostMatch {
-			continue
-		}
-		// Prefer service with empty backend_path (root mount) or prefix match.
-		if svcs[i].BackendPath == "" || strings.HasPrefix(backendPath, svcs[i].BackendPath) {
-			cp := svcs[i]
-			return &cp, nil
-		}
-	}
-	return nil, nil
-}
-
-// AddService validates, assigns ID/path/sort_order, and inserts a service in a transaction.
-func (s *Store) AddService(svc domain.Service, selfCheck domain.HostCheckFunc) (domain.Service, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -164,7 +143,48 @@ func (s *Store) AddService(svc domain.Service, selfCheck domain.HostCheckFunc) (
 }
 
 // UpdateService validates and persists a partial update to an existing service.
+// Slow network/DNS selfCheck runs off-lock against the read pool before entering the write tx.
 func (s *Store) UpdateService(id string, patch domain.ServicePatch, selfCheck domain.HostCheckFunc) (domain.Service, error) {
+	var (
+		checkedHost string
+		checkedPort int
+		preChecked  bool
+	)
+	if selfCheck != nil {
+		cur, err := s.GetService(id)
+		if err != nil {
+			return domain.Service{}, err
+		}
+		if cur == nil {
+			return domain.Service{}, fmt.Errorf("%w: service %s", domain.ErrNotFound, id)
+		}
+		sc := cur.Scheme
+		if patch.Scheme != nil {
+			sc = strings.ToLower(strings.TrimSpace(*patch.Scheme))
+		}
+		if sc != domain.SchemeStatic {
+			host := cur.Host
+			if patch.Host != nil {
+				host = strings.TrimSpace(*patch.Host)
+			}
+			port := cur.Port
+			if patch.Port != nil {
+				port = *patch.Port
+			}
+			if host != "" && port >= 1 && port <= 65535 {
+				if err := domain.ValidateHost(host); err != nil {
+					return domain.Service{}, err
+				}
+				if err := selfCheck(host, port); err != nil {
+					return domain.Service{}, err
+				}
+				checkedHost = host
+				checkedPort = port
+				preChecked = true
+			}
+		}
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -178,7 +198,16 @@ func (s *Store) UpdateService(id string, patch domain.ServicePatch, selfCheck do
 	if err != nil {
 		return domain.Service{}, err
 	}
-	updated, err := domain.ApplyServicePatch(existing, id, patch, selfCheck)
+	txCheck := selfCheck
+	if preChecked {
+		txCheck = func(host string, port int) error {
+			if host == checkedHost && port == checkedPort {
+				return nil
+			}
+			return selfCheck(host, port)
+		}
+	}
+	updated, err := domain.ApplyServicePatch(existing, id, patch, txCheck)
 	if err != nil {
 		return domain.Service{}, err
 	}

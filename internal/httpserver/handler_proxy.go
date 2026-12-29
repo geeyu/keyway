@@ -148,15 +148,10 @@ func (s *Server) handlePrefixProxy(w http.ResponseWriter, r *http.Request) {
 	s.proxyMatched(w, r, match, ssoUser, false, "", ws)
 }
 
-func (s *Server) proxyMatched(w http.ResponseWriter, r *http.Request, match *router.Match, ssoUser string, dropOrigin bool, shareScope string, isWS bool) {
-	if match.Service.Scheme == domain.SchemeStatic {
-		s.serveStaticService(w, r, match)
-		return
-	}
-	snap := s.router.Snapshot()
-	fc := proxy.ForwardContext{
-		Prefix:      match.Prefix,
-		Base:        proxy.BaseForPath(match.Prefix, match.RemainingPath),
+func (s *Server) buildForwardContext(r *http.Request, snap *router.Snapshot, prefix, base, ssoUser string, dropOrigin bool, shareScope string, isWS bool) proxy.ForwardContext {
+	return proxy.ForwardContext{
+		Prefix:      prefix,
+		Base:        base,
 		ClientIP:    s.auth.ClientIP(r),
 		Proto:       s.forwardedProto(r),
 		Host:        s.forwardedHost(r),
@@ -167,6 +162,15 @@ func (s *Server) proxyMatched(w http.ResponseWriter, r *http.Request, match *rou
 		ShareScope:  shareScope,
 		IsWebSocket: isWS,
 	}
+}
+
+func (s *Server) proxyMatched(w http.ResponseWriter, r *http.Request, match *router.Match, ssoUser string, dropOrigin bool, shareScope string, isWS bool) {
+	if match.Service.Scheme == domain.SchemeStatic {
+		s.serveStaticService(w, r, match)
+		return
+	}
+	snap := s.router.Snapshot()
+	fc := s.buildForwardContext(r, snap, match.Prefix, proxy.BaseForPath(match.Prefix, match.RemainingPath), ssoUser, dropOrigin, shareScope, isWS)
 	if match.Prefix != "" && !isWS {
 		for _, c := range auth.SetRouteCookies(match.Prefix, s.isSecure(r)) {
 			w.Header().Add("Set-Cookie", c)
@@ -184,33 +188,30 @@ func (s *Server) forwardAsIs(w http.ResponseWriter, r *http.Request, svc *domain
 }
 
 func (s *Server) forwardAsIsWithScope(w http.ResponseWriter, r *http.Request, svc *domain.Service, prefix string, ssoUser string, dropOrigin bool, shareScope string) {
+	if svc.Scheme == domain.SchemeStatic {
+		s.serveStaticService(w, r, &router.Match{
+			Service:       svc,
+			Prefix:        prefix,
+			RemainingPath: r.URL.Path,
+		})
+		return
+	}
 	ws := isWebSocketUpgrade(r)
 	if ws && !svc.WebSocket {
 		http.Error(w, "WebSocket is disabled for this service", http.StatusForbidden)
 		return
 	}
 	snap := s.router.Snapshot()
-	fc := proxy.ForwardContext{
-		Prefix:      prefix,
-		Base:        "",
-		ClientIP:    s.auth.ClientIP(r),
-		Proto:       s.forwardedProto(r),
-		Host:        s.forwardedHost(r),
-		Username:    ssoUser,
-		SSOHeader:   snap.Settings.SSOUserHeader,
-		SSOHMAC:     snap.Settings.SSOHMACSecret,
-		DropOrigin:  dropOrigin,
-		ShareScope:  shareScope,
-		IsWebSocket: ws,
-	}
+	base := ""
 	if prefix != "" {
-		fc.Base = prefix + "/"
+		base = prefix + "/"
 		if !ws {
 			for _, c := range auth.SetRouteCookies(prefix, s.isSecure(r)) {
 				w.Header().Add("Set-Cookie", c)
 			}
 		}
 	}
+	fc := s.buildForwardContext(r, snap, prefix, base, ssoUser, dropOrigin, shareScope, ws)
 	s.proxy.Forward(w, r, svc, fc)
 }
 
@@ -261,11 +262,23 @@ func (s *Server) handleRootPathService(w http.ResponseWriter, r *http.Request) b
 	return true
 }
 
-func (s *Server) handleFallbackAPIProxy(w http.ResponseWriter, r *http.Request) {
-	if s.handleRefererProxy(w, r) || s.handleRouteCookieProxy(w, r) || s.handleDefaultServiceProxy(w, r) {
-		return
+func (s *Server) isSameGatewayHost(r *http.Request, hostport string) bool {
+	if hostport == "" {
+		return true
 	}
-	writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+	target := stripHostPort(hostport)
+	if target == "" {
+		return false
+	}
+	if strings.EqualFold(target, stripHostPort(r.Host)) {
+		return true
+	}
+	if pub := strings.TrimSpace(s.router.Snapshot().Settings.PublicOrigin); pub != "" {
+		if u, err := url.Parse(pub); err == nil && u.Hostname() != "" && strings.EqualFold(target, u.Hostname()) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) allowAnonymousSubresource(r *http.Request, svc *domain.Service) bool {
@@ -293,6 +306,9 @@ func (s *Server) handleRefererProxy(w http.ResponseWriter, r *http.Request) bool
 	}
 	u, err := url.Parse(referer)
 	if err != nil || u.Path == "" {
+		return false
+	}
+	if u.Host != "" && !s.isSameGatewayHost(r, u.Host) {
 		return false
 	}
 	if strings.HasPrefix(u.Path, domain.SharePrefix+"/") {

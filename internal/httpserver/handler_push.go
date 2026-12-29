@@ -166,13 +166,13 @@ func (s *Server) handleAPIPushNotify(w http.ResponseWriter, r *http.Request) {
 
 // sendPushAsync dispatches a background push notification without blocking the caller.
 func (s *Server) sendPushAsync(payload domain.PushPayload) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	s.goBg(func(bgCtx context.Context) {
+		ctx, cancel := context.WithTimeout(bgCtx, 15*time.Second)
 		defer cancel()
 		if _, err := s.push.SendAll(ctx, payload); err != nil {
-			log.Printf("[keyway] push delivery error: %v", err)
+			log.Printf("push delivery error: %v", err)
 		}
-	}()
+	})
 }
 
 func isLoopbackIP(raw string) bool {

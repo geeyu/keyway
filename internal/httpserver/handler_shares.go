@@ -1,9 +1,8 @@
 package httpserver
 
 import (
-	"crypto/rand"
+	"context"
 	"fmt"
-	"math/big"
 	"net/http"
 	"net/url"
 	pathpkg "path"
@@ -77,7 +76,7 @@ func (s *Server) handleAPIShares(w http.ResponseWriter, r *http.Request) {
 		passcode := strings.TrimSpace(body.Passcode)
 		generatedPasscode := ""
 		if strings.EqualFold(passcode, "auto") {
-			code, err := generateSharePasscode(6)
+			code, err := domain.GeneratePasscode(6)
 			if err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "生成随机口令失败"})
 				return
@@ -383,7 +382,10 @@ func (s *Server) handleShareProxy(w http.ResponseWriter, r *http.Request) {
 			w.Header().Add("Set-Cookie", s.auth.SetShareVisitCookie(link.ID, cookiePath, link.ExpiresAt, s.isSecure(r)))
 		}
 	} else if (rem == "/" || rem == "") && r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/html") {
-		go s.store.TouchShareUse(link.ID)
+		shareID := link.ID
+		s.goBg(func(context.Context) {
+			s.store.TouchShareUse(shareID)
+		})
 	}
 
 	// Capability enforcement (readonly | interactive | realtime).
@@ -431,19 +433,7 @@ func (s *Server) handleShareProxy(w http.ResponseWriter, r *http.Request) {
 	if (rem == "" || rem == "/") && rCopy.URL.RawQuery == "" && defaultQuery != "" {
 		rCopy.URL.RawQuery = defaultQuery
 	}
-	fc := proxy.ForwardContext{
-		Prefix:      sharePrefix,
-		Base:        proxy.BaseForPath(sharePrefix, rem),
-		ClientIP:    s.auth.ClientIP(r),
-		Proto:       s.forwardedProto(r),
-		Host:        s.forwardedHost(r),
-		Username:    "", // Never inject owner SSO headers for shares.
-		SSOHeader:   snap.Settings.SSOUserHeader,
-		SSOHMAC:     snap.Settings.SSOHMACSecret,
-		DropOrigin:  true,
-		ShareScope:  "share",
-		IsWebSocket: ws,
-	}
+	fc := s.buildForwardContext(r, snap, sharePrefix, proxy.BaseForPath(sharePrefix, rem), "", true, "share", ws)
 	s.proxy.Forward(w, rCopy, &virtSvc, fc)
 }
 
@@ -468,7 +458,9 @@ func (s *Server) handleShareRefererProxy(w http.ResponseWriter, r *http.Request,
 	if link.HasPasscode {
 		return false
 	}
-	if link.MaxUses > 0 && link.IsExhausted() {
+	// Usage-limited shares require an active visit slot; root-relative Referer requests
+	// never carry the path-scoped kw_sv cookie, so block uncounted bypasses cleanly.
+	if link.MaxUses > 0 {
 		return false
 	}
 
@@ -489,6 +481,12 @@ func (s *Server) handleShareRefererProxy(w http.ResponseWriter, r *http.Request,
 		http.Error(w, "该分享为只读模式，禁止写操作", http.StatusMethodNotAllowed)
 		return true
 	}
+	// Enforce subpath scope for BOTH directory and single-file shares so a scoped share
+	// (e.g. /2026-q1/ or /reports/a.html) can NEVER escape via Referer to sibling paths.
+	if link.TargetPath != "" && !domain.SharePathAllowed(link.TargetPath, r.URL.Path) {
+		http.Error(w, "该分享仅授权访问指定范围", http.StatusForbidden)
+		return true
+	}
 	if singleFileScope != "" && !domain.SharePathAllowed(singleFileScope, r.URL.Path) {
 		http.Error(w, "该分享仅授权访问指定资源", http.StatusForbidden)
 		return true
@@ -497,26 +495,18 @@ func (s *Server) handleShareRefererProxy(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 
-	// Clear BackendPath when forwarding a root-relative path as-is to the upstream root.
+	// Clear BackendPath after scope verification so root-relative sub-assets
+	// (e.g. /assets/app.js or /reports/style.css) resolve from upstream origin root
+	// rather than doubling BackendPath (e.g. /reports/reports/style.css).
 	rootSvc := virtSvc
 	if link.EffectiveTargetType() == domain.ShareTargetService && link.TargetPath != "" {
 		if orig := snap.ByID[link.ServiceID]; orig != nil {
 			rootSvc = *orig
 		}
+	} else if link.EffectiveTargetType() == domain.ShareTargetUpstream {
+		rootSvc.BackendPath = ""
 	}
-	fc := proxy.ForwardContext{
-		Prefix:      domain.SharePrefix + "/" + key,
-		Base:        "",
-		ClientIP:    s.auth.ClientIP(r),
-		Proto:       s.forwardedProto(r),
-		Host:        s.forwardedHost(r),
-		Username:    "",
-		SSOHeader:   snap.Settings.SSOUserHeader,
-		SSOHMAC:     snap.Settings.SSOHMACSecret,
-		DropOrigin:  true,
-		ShareScope:  "share",
-		IsWebSocket: ws,
-	}
+	fc := s.buildForwardContext(r, snap, domain.SharePrefix+"/"+key, "", "", true, "share", ws)
 	s.proxy.Forward(w, r, &rootSvc, fc)
 	return true
 }
@@ -539,8 +529,19 @@ func (s *Server) resolveShareTarget(snap *router.Snapshot, link domain.ShareLink
 				tp = tp[:qIdx]
 			}
 			if cp.Scheme == domain.SchemeStatic {
-				joined := filepath.Join(cp.BackendPath, filepath.FromSlash(strings.TrimPrefix(tp, "/")))
-				cp.BackendPath = joined
+				origRoot, err := filepath.EvalSymlinks(cp.BackendPath)
+				if err != nil {
+					return domain.Service{}, "", "", http.StatusNotFound, "static root not found"
+				}
+				joined := filepath.Join(origRoot, filepath.FromSlash(strings.TrimPrefix(tp, "/")))
+				resolved, err := filepath.EvalSymlinks(joined)
+				if err != nil {
+					return domain.Service{}, "", "", http.StatusNotFound, "static target not found"
+				}
+				if !isWithinRoot(origRoot, resolved) {
+					return domain.Service{}, "", "", http.StatusForbidden, "静态子路径越界，已拒绝访问"
+				}
+				cp.BackendPath = resolved
 			} else {
 				cp.BackendPath = combineBackendPaths(cp.BackendPath, tp)
 				if !strings.HasSuffix(tp, "/") {
@@ -570,6 +571,10 @@ func (s *Server) resolveShareTarget(snap *router.Snapshot, link domain.ShareLink
 		if bp == "/" {
 			bp = ""
 		}
+		var upstreamSingleFile string
+		if bp != "" && !strings.HasSuffix(bp, "/") && strings.Contains(pathpkg.Base(bp), ".") {
+			upstreamSingleFile = bp
+		}
 		return domain.Service{
 			ID:          link.ID,
 			Name:        shareDisplayTitle(link),
@@ -578,7 +583,7 @@ func (s *Server) resolveShareTarget(snap *router.Snapshot, link domain.ShareLink
 			Port:        port,
 			BackendPath: bp,
 			WebSocket:   link.EffectiveCapability() == domain.ShareCapRealtime,
-		}, "", u.RawQuery, http.StatusOK, ""
+		}, upstreamSingleFile, u.RawQuery, http.StatusOK, ""
 
 	case domain.ShareTargetStatic:
 		return domain.Service{
@@ -637,18 +642,4 @@ func shareDisplayTitle(l domain.ShareLink) string {
 		return l.ServiceID
 	}
 	return "受保护的分享内容"
-}
-
-func generateSharePasscode(length int) (string, error) {
-	const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
-	out := make([]byte, length)
-	max := big.NewInt(int64(len(alphabet)))
-	for i := range length {
-		n, err := rand.Int(rand.Reader, max)
-		if err != nil {
-			return "", err
-		}
-		out[i] = alphabet[n.Int64()]
-	}
-	return string(out), nil
 }

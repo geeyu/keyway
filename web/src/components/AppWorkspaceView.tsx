@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useDrag } from '@use-gesture/react';
 import { Preloader } from './Spinner';
 import { animate, motion, useMotionValue } from 'motion/react';
@@ -7,47 +7,28 @@ import {
   ChevronDown,
   ChevronLeft,
   ExternalLink,
-  Globe,
   LayoutGrid,
-  Lock,
   Maximize2,
   Minimize2,
   MoreHorizontal,
   RefreshCw,
-  Share2,
-  Shield,
-  Wifi
+  Share2
 } from 'lucide-react';
 import { serviceAccessMode, serviceProxyURL } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
-import { accessModeMeta } from '../lib/icons';
-import { useKeyway } from '../lib/store';
-import type { AccessMode, Service, SharePageContext } from '../lib/types';
-
-const PERM_GLYPH: Record<AccessMode, typeof Lock> = {
-  private: Lock,
-  lan: Wifi,
-  lan_only: Shield,
-  public: Globe
-};
+import { useGatewayData, useNavigation, useOverlayActions, useTelemetry } from '../lib/store';
+import type { Service, SharePageContext } from '../lib/types';
 import {
-  resolveNativeKind,
-  type ChildNavState,
-  type NativeAppKind
-} from '../native-apps/types';
+  cleanShareSubpath,
+  extractIframeSubpath,
+  parseChildMessage,
+  postHostMessage
+} from '../lib/workspaceBridge';
+import { findNativeAdapter, type NativeAppAdapter } from '../native-apps/registry';
+import type { ChildNavState } from '../native-apps/types';
 import { IOS_SPRING } from './native/NativePrimitives';
 import { ServiceAvatar } from './ServiceAvatar';
-
-// Lazy-loaded native tool views (zero bloat on initial console bundle)
-const Pm2NativeView = lazy(() =>
-  import('../native-apps/Pm2NativeView').then((m) => ({ default: m.Pm2NativeView }))
-);
-const ShipitNativeView = lazy(() =>
-  import('../native-apps/ShipitNativeView').then((m) => ({ default: m.ShipitNativeView }))
-);
-const ReportsNativeView = lazy(() =>
-  import('../native-apps/ReportsNativeView').then((m) => ({ default: m.ReportsNativeView }))
-);
+import { AccessModeBadge } from './ServiceBadges';
 
 function NativeModuleFallback({ name }: { name: string }) {
   return (
@@ -59,7 +40,7 @@ function NativeModuleFallback({ name }: { name: string }) {
 }
 
 function NativeModuleHost({
-  kind,
+  adapter,
   service,
   basePath,
   active,
@@ -68,7 +49,7 @@ function NativeModuleHost({
   onNavForService,
   onShareForService
 }: {
-  kind: Exclude<NativeAppKind, null>;
+  adapter: NativeAppAdapter;
   service: Service;
   basePath: string;
   active: boolean;
@@ -85,105 +66,29 @@ function NativeModuleHost({
     (path: string, title?: string) => onShareForService(service, { targetPath: path, pageTitle: title }),
     [onShareForService, service]
   );
+  const Component = adapter.Component;
 
   return (
     <Suspense fallback={<NativeModuleFallback name={service.name} />}>
-      {kind === 'pm2' && (
-        <Pm2NativeView
-          service={service}
-          basePath={basePath}
-          active={active}
-          reloadTick={reloadTick}
-          backSignal={backSignal}
-          onNavChange={onNavChange}
-          onRequestShare={onRequestShare}
-        />
-      )}
-      {kind === 'shipit' && (
-        <ShipitNativeView
-          service={service}
-          basePath={basePath}
-          active={active}
-          reloadTick={reloadTick}
-          backSignal={backSignal}
-          onNavChange={onNavChange}
-          onRequestShare={onRequestShare}
-        />
-      )}
-      {kind === 'reports' && (
-        <ReportsNativeView
-          service={service}
-          basePath={basePath}
-          active={active}
-          reloadTick={reloadTick}
-          backSignal={backSignal}
-          onNavChange={onNavChange}
-          onRequestShare={onRequestShare}
-        />
-      )}
+      <Component
+        service={service}
+        basePath={basePath}
+        active={active}
+        reloadTick={reloadTick}
+        backSignal={backSignal}
+        onNavChange={onNavChange}
+        onRequestShare={onRequestShare}
+      />
     </Suspense>
   );
 }
 
-function cleanShareSubpath(raw: string, svc: Service): string {
-  const trimmed = (raw || '').trim();
-  if (!trimmed || trimmed === '/') return '';
-  try {
-    const u = new URL(trimmed, window.location.origin);
-    let p = u.pathname || '';
-    const pfx = `/p${svc.path}`.replace(/\/+$/, '');
-    if (p === pfx || p === `${pfx}/`) return '';
-    if (p.startsWith(`${pfx}/`)) {
-      p = p.slice(pfx.length);
-    }
-    if (!p || p === '/') return '';
-    u.searchParams.delete('embed');
-    u.searchParams.delete('from');
-    const qs = u.searchParams.toString();
-    return qs ? `${p}?${qs}` : p;
-  } catch {
-    return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-  }
-}
-
-function extractIframeSubpath(frame: HTMLIFrameElement | null, svc: Service): string {
-  if (!frame?.contentWindow) return '';
-  try {
-    const loc = frame.contentWindow.location;
-    if (!loc || !loc.href || loc.href === 'about:blank') return '';
-    const pfx = `/p${svc.path}`.replace(/\/+$/, '');
-    let p = loc.pathname || '';
-    if (p === pfx || p === `${pfx}/`) return '';
-    if (!p.startsWith(`${pfx}/`)) return '';
-    p = p.slice(pfx.length);
-    if (!p || p === '/') return '';
-    const params = new URLSearchParams(loc.search || '');
-    params.delete('embed');
-    params.delete('from');
-    const qs = params.toString();
-    return qs ? `${p}?${qs}` : p;
-  } catch {
-    return '';
-  }
-}
-
 export function AppWorkspaceView() {
-  const {
-    services,
-    activeServiceId,
-    openServiceIds,
-    closeApp,
-    openApp,
-    workspaceFocused,
-    setWorkspaceFocused,
-    setActionSvc,
-    openShare,
-    setWorkspacePage,
-    setCmdOpen,
-    isDark,
-    mood,
-    health
-  } = useKeyway();
+  const { activeServiceId, openServiceIds, closeApp, openApp, workspaceFocused, setWorkspaceFocused } =
+    useNavigation();
+  const { services, setWorkspacePage } = useGatewayData();
+  const { health } = useTelemetry();
+  const { setActionSvc, openShare, setCmdOpen } = useOverlayActions();
 
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const switcherRef = useRef<HTMLDivElement | null>(null);
@@ -191,6 +96,8 @@ export function AppWorkspaceView() {
   const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
   const [backSignals, setBackSignals] = useState<Record<string, number>>({});
   const [childNav, setChildNav] = useState<Record<string, ChildNavState>>({});
+  const childNavRef = useRef(childNav);
+  childNavRef.current = childNav;
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
   const activeSvc = services.find((s) => s.id === activeServiceId) || null;
@@ -252,17 +159,9 @@ export function AppWorkspaceView() {
     }
   );
 
-  const syncThemeToFrame = useCallback(
-    (win: Window | null | undefined) => {
-      if (!win) return;
-      try {
-        win.postMessage({ type: 'keyway:theme', dark: isDark, mood }, window.location.origin);
-      } catch {
-        // ignore cross-origin frames
-      }
-    },
-    [isDark, mood]
-  );
+  const syncThemeToFrame = useCallback((win: Window | null | undefined) => {
+    postHostMessage(win, { type: 'keyway:theme', dark: false, mood: 'mist' });
+  }, []);
 
   useEffect(() => {
     for (const id of openServiceIds) {
@@ -285,12 +184,12 @@ export function AppWorkspaceView() {
     return () => document.removeEventListener('mousedown', onOutside);
   }, [switcherOpen]);
 
-  // Keep postMessage bridge intact for iframe-based external apps (design, etc.)
+  // Keep postMessage bridge intact for iframe-based external apps (uses childNavRef so listener never churns)
   useEffect(() => {
     const onMsg = (ev: MessageEvent) => {
       if (ev.origin !== window.location.origin) return;
-      const data = ev.data;
-      if (!data || typeof data !== 'object') return;
+      const msg = parseChildMessage(ev.data);
+      if (!msg) return;
 
       let senderId: string | null = null;
       for (const id of openServiceIds) {
@@ -300,58 +199,58 @@ export function AppWorkspaceView() {
         }
       }
 
-      if (data.type === 'keyway:ready') {
-        if (ev.source && 'postMessage' in ev.source) {
-          syncThemeToFrame(ev.source as Window);
-        }
-        return;
-      }
-      if (data.type === 'keyway:open-home') {
-        closeApp('apps');
-        return;
-      }
-      if (data.type === 'keyway:open-cmd') {
-        setCmdOpen(true);
-        return;
-      }
-      if (data.type === 'keyway:nav' && senderId) {
-        const senderSvc = services.find((s) => s.id === senderId);
-        const rawPath = typeof data.path === 'string' ? data.path : '';
-        const cleanedPath = senderSvc ? cleanShareSubpath(rawPath, senderSvc) : rawPath.trim();
-        const nextTitle = typeof data.title === 'string' ? data.title : undefined;
-        const nextSub = typeof data.subTitle === 'string' ? data.subTitle : undefined;
-        setChildNav((prev) => ({
-          ...prev,
-          [senderId!]: {
-            title: nextTitle,
-            subTitle: nextSub,
-            canBack: Boolean(data.canBack),
-            backLabel: typeof data.backLabel === 'string' && data.backLabel ? data.backLabel : undefined,
-            currentPath: cleanedPath || undefined
+      switch (msg.type) {
+        case 'keyway:ready':
+          if (ev.source && 'postMessage' in ev.source) {
+            syncThemeToFrame(ev.source as Window);
           }
-        }));
-        setWorkspacePage(
-          senderId,
-          cleanedPath ? { targetPath: cleanedPath, pageTitle: nextSub || nextTitle } : null
-        );
-        return;
-      }
-      if (data.type === 'keyway:share' && senderId) {
-        const senderSvc = services.find((s) => s.id === senderId);
-        if (!senderSvc) return;
-        const explicitPath = typeof data.path === 'string' ? cleanShareSubpath(data.path, senderSvc) : '';
-        const fallbackPath =
-          explicitPath ||
-          childNav[senderId]?.currentPath ||
-          extractIframeSubpath(iframeRefs.current[senderId], senderSvc);
-        const explicitTitle = typeof data.title === 'string' ? data.title.trim() : '';
-        const pageTitle = explicitTitle || childNav[senderId]?.subTitle || childNav[senderId]?.title;
-        openShare(senderSvc, fallbackPath ? { targetPath: fallbackPath, pageTitle } : null);
+          return;
+        case 'keyway:open-home':
+          closeApp('apps');
+          return;
+        case 'keyway:open-cmd':
+          setCmdOpen(true);
+          return;
+        case 'keyway:nav': {
+          if (!senderId) return;
+          const senderSvc = services.find((s) => s.id === senderId);
+          const rawPath = msg.path || '';
+          const cleanedPath = senderSvc ? cleanShareSubpath(rawPath, senderSvc) : rawPath.trim();
+          setChildNav((prev) => ({
+            ...prev,
+            [senderId!]: {
+              title: msg.title,
+              subTitle: msg.subTitle,
+              canBack: Boolean(msg.canBack),
+              backLabel: msg.backLabel,
+              currentPath: cleanedPath || undefined
+            }
+          }));
+          setWorkspacePage(
+            senderId,
+            cleanedPath ? { targetPath: cleanedPath, pageTitle: msg.subTitle || msg.title } : null
+          );
+          return;
+        }
+        case 'keyway:share': {
+          if (!senderId) return;
+          const senderSvc = services.find((s) => s.id === senderId);
+          if (!senderSvc) return;
+          const cur = childNavRef.current[senderId];
+          const explicitPath = msg.path ? cleanShareSubpath(msg.path, senderSvc) : '';
+          const fallbackPath =
+            explicitPath ||
+            cur?.currentPath ||
+            extractIframeSubpath(iframeRefs.current[senderId], senderSvc);
+          const explicitTitle = msg.title?.trim() || '';
+          const pageTitle = explicitTitle || cur?.subTitle || cur?.title;
+          openShare(senderSvc, fallbackPath ? { targetPath: fallbackPath, pageTitle } : null);
+        }
       }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [openServiceIds, services, childNav, closeApp, setCmdOpen, openShare, setWorkspacePage, syncThemeToFrame]);
+  }, [openServiceIds, services, closeApp, setCmdOpen, openShare, setWorkspacePage, syncThemeToFrame]);
 
   const handleNativeNavChange = useCallback(
     (svcId: string, nav: ChildNavState) => {
@@ -380,8 +279,7 @@ export function AppWorkspaceView() {
   const handleReload = () => {
     if (!activeSvc) return;
     triggerHaptic('light');
-    const nativeKind = resolveNativeKind(activeSvc);
-    if (nativeKind) {
+    if (findNativeAdapter(activeSvc)) {
       setReloadKeys((prev) => ({ ...prev, [activeSvc.id]: (prev[activeSvc.id] || 0) + 1 }));
       return;
     }
@@ -401,18 +299,11 @@ export function AppWorkspaceView() {
   const handleChildBack = () => {
     if (!activeSvc) return;
     triggerHaptic('selection');
-    const nativeKind = resolveNativeKind(activeSvc);
-    if (nativeKind) {
+    if (findNativeAdapter(activeSvc)) {
       setBackSignals((prev) => ({ ...prev, [activeSvc.id]: (prev[activeSvc.id] || 0) + 1 }));
       return;
     }
-    const frame = iframeRefs.current[activeSvc.id];
-    if (!frame?.contentWindow) return;
-    try {
-      frame.contentWindow.postMessage({ type: 'keyway:back' }, window.location.origin);
-    } catch {
-      // ignore
-    }
+    postHostMessage(iframeRefs.current[activeSvc.id]?.contentWindow, { type: 'keyway:back' });
   };
 
   const resolveShareContext = (svc: Service): SharePageContext | null => {
@@ -425,7 +316,7 @@ export function AppWorkspaceView() {
   if (openServices.length === 0) return null;
 
   const nav = activeSvc ? childNav[activeSvc.id] : undefined;
-  const activeNativeKind: NativeAppKind = activeSvc ? resolveNativeKind(activeSvc) : null;
+  const activeAdapter = findNativeAdapter(activeSvc);
   const activeSubpath = activeSvc ? nav?.currentPath || '' : '';
   const activeCanShare = Boolean(activeSvc);
   const externalHref = activeSvc
@@ -524,20 +415,13 @@ export function AppWorkspaceView() {
                         }`}
                       />
                     )}
-                    {!nav?.canBack && (() => {
-                      const mode = serviceAccessMode(activeSvc);
-                      const meta = accessModeMeta(mode);
-                      const PermIcon = PERM_GLYPH[mode];
-                      return (
-                        <span
-                          className={`hidden h-5 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-semibold leading-none sm:inline-flex ${meta.toneClass}`}
-                          title={`${meta.label}：${meta.desc}`}
-                        >
-                          <PermIcon className="h-2.5 w-2.5 shrink-0" strokeWidth={2.25} />
-                          <span>{meta.shortLabel}</span>
-                        </span>
-                      );
-                    })()}
+                    {!nav?.canBack && (
+                      <AccessModeBadge
+                        mode={serviceAccessMode(activeSvc)}
+                        size="xs"
+                        className="hidden sm:inline-flex"
+                      />
+                    )}
                     {hasMultiple && !nav?.canBack && (
                       <ChevronDown
                         className={`h-3.5 w-3.5 shrink-0 text-[var(--t-text-muted)] transition-transform lg:hidden ${
@@ -561,9 +445,6 @@ export function AppWorkspaceView() {
                       {services.map((svc) => {
                         const active = svc.id === activeSvc.id;
                         const h = health[svc.id];
-                        const mode = serviceAccessMode(svc);
-                        const meta = accessModeMeta(mode);
-                        const PermIcon = PERM_GLYPH[mode];
                         return (
                           <button
                             key={svc.id}
@@ -581,12 +462,7 @@ export function AppWorkspaceView() {
                           >
                             <ServiceAvatar svc={svc} size="xs" />
                             <span className="min-w-0 flex-1 truncate">{svc.name}</span>
-                            <span
-                              className={`inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full px-1.5 text-xs font-semibold leading-none ${meta.toneClass}`}
-                            >
-                              <PermIcon className="h-2.5 w-2.5 shrink-0" strokeWidth={2.25} />
-                              <span>{meta.shortLabel}</span>
-                            </span>
+                            <AccessModeBadge mode={serviceAccessMode(svc)} size="xs" />
                             {active ? (
                               <Check className="h-4 w-4 shrink-0 text-[var(--t-accent)]" />
                             ) : (
@@ -638,7 +514,7 @@ export function AppWorkspaceView() {
                   className="kw-btn-ghost hidden h-8 w-8 sm:inline-flex"
                 >
                   <RefreshCw
-                    className={`h-3.5 w-3.5 ${!activeNativeKind && !loadedMap[activeSvc.id] ? 'animate-spin' : ''}`}
+                    className={`h-3.5 w-3.5 ${!activeAdapter && !loadedMap[activeSvc.id] ? 'animate-spin' : ''}`}
                   />
                 </button>
 
@@ -684,19 +560,19 @@ export function AppWorkspaceView() {
           <div className="relative min-h-0 flex-1 isolate bg-[var(--t-bg-canvas)]">
             {openServices.map((svc) => {
               const isCurrent = svc.id === activeServiceId;
-              const nativeKind = resolveNativeKind(svc);
+              const adapter = findNativeAdapter(svc);
               const basePath = serviceProxyURL(svc).replace(/\/+$/, '');
               const rk = reloadKeys[svc.id] || 0;
               const bs = backSignals[svc.id] || 0;
 
-              if (nativeKind) {
+              if (adapter) {
                 return (
                   <div
                     key={svc.id}
                     className={isCurrent ? 'absolute inset-0 flex flex-col' : 'hidden'}
                   >
                     <NativeModuleHost
-                      kind={nativeKind}
+                      adapter={adapter}
                       service={svc}
                       basePath={basePath}
                       active={isCurrent}
@@ -745,6 +621,8 @@ export function AppWorkspaceView() {
                           // ignore
                         }
                         setWorkspacePage(svc.id, { targetPath: sub, pageTitle });
+                      } else {
+                        setWorkspacePage(svc.id, null);
                       }
                     }}
                     className="block h-full w-full flex-1 border-0 bg-[var(--t-bg-canvas)]"

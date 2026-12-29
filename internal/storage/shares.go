@@ -49,10 +49,9 @@ func scanShareRow(scan func(dest ...any) error) (domain.ShareLink, error) {
 
 // CreateShare creates a first-class, decoupled Share mounted natively at /s/<key>/.
 // Returns the persisted ShareLink and the raw key (either the custom slug or generated kws_<hex>).
+// Slow operations (DNS/selfCheck, filesystem validation, and bcrypt hashing) execute
+// before acquiring s.mu so SQLite writes never stall behind network or CPU work.
 func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostCheckFunc) (domain.ShareLink, string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	netMode, err := domain.ValidateShareNetwork(in.Network)
 	if err != nil {
 		return domain.ShareLink{}, "", err
@@ -107,12 +106,13 @@ func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostChe
 		if serviceID == "" {
 			return domain.ShareLink{}, "", fmt.Errorf("%w: service_id is required for service share", domain.ErrInvalidInput)
 		}
+		// Fast off-lock precheck against readDB so invalid service IDs fail before bcrypt.
 		var (
 			svcPath    string
 			accessMode string
 			noAuth     int
 		)
-		err := s.db.QueryRow(`SELECT path, access_mode, no_auth FROM services WHERE id = ?`, serviceID).Scan(&svcPath, &accessMode, &noAuth)
+		err := s.readDB.QueryRow(`SELECT path, access_mode, no_auth FROM services WHERE id = ?`, serviceID).Scan(&svcPath, &accessMode, &noAuth)
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.ShareLink{}, "", fmt.Errorf("%w: service %s", domain.ErrNotFound, serviceID)
 		}
@@ -149,7 +149,7 @@ func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostChe
 		return domain.ShareLink{}, "", fmt.Errorf("%w: invalid target_type %q", domain.ErrInvalidInput, targetType)
 	}
 
-	// Determine key & gate.
+	// Determine key, gate, and passcode hash before taking s.mu.
 	rawKey := slug
 	gate := domain.ShareGateOpen
 	if rawKey == "" {
@@ -173,6 +173,39 @@ func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostChe
 	keyHashBytes := sha256.Sum256([]byte(rawKey))
 	keyHash := hex.EncodeToString(keyHashBytes[:])
 
+	idBytes := make([]byte, 8)
+	if _, err := rand.Read(idBytes); err != nil {
+		return domain.ShareLink{}, "", err
+	}
+
+	// Acquire write lock only for the fast transactional uniqueness checks & INSERT.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if targetType == domain.ShareTargetService {
+		var (
+			svcPath    string
+			accessMode string
+			noAuth     int
+		)
+		err := s.db.QueryRow(`SELECT path, access_mode, no_auth FROM services WHERE id = ?`, serviceID).Scan(&svcPath, &accessMode, &noAuth)
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ShareLink{}, "", fmt.Errorf("%w: service %s", domain.ErrNotFound, serviceID)
+		}
+		if err != nil {
+			return domain.ShareLink{}, "", err
+		}
+		effAccess := domain.Service{AccessMode: domain.AccessMode(accessMode), NoAuth: noAuth != 0}.EffectiveAccessMode()
+		if effAccess == domain.AccessLANOnly && netMode != domain.ShareNetworkLAN {
+			return domain.ShareLink{}, "", fmt.Errorf("%w: service %q is lan_only and cannot be shared with network=public (use --lan)", domain.ErrForbidden, serviceID)
+		}
+		normPath, nerr := domain.NormalizeShareTargetPath(in.TargetPath, domain.ProxyPrefix+svcPath)
+		if nerr != nil {
+			return domain.ShareLink{}, "", nerr
+		}
+		targetPath = normPath
+	}
+
 	if slug != "" {
 		var existingID string
 		err := s.db.QueryRow(`SELECT id FROM share_links WHERE slug = ? OR token_hash = ?`, slug, keyHash).Scan(&existingID)
@@ -184,10 +217,6 @@ func (s *Store) CreateShare(in domain.CreateShareInput, selfCheck domain.HostChe
 		}
 	}
 
-	idBytes := make([]byte, 8)
-	if _, err := rand.Read(idBytes); err != nil {
-		return domain.ShareLink{}, "", err
-	}
 	now := time.Now().UTC()
 	var expPtr *time.Time
 	expStr := ""
@@ -264,13 +293,13 @@ func (s *Store) ListShareLinks(serviceID string) ([]domain.ShareLink, error) {
 		err  error
 	)
 	if serviceID != "" {
-		rows, err = s.db.Query(`
+		rows, err = s.readDB.Query(`
 			SELECT `+shareSelectColumns+`
 			FROM share_links
 			WHERE service_id = ? AND (expires_at = '' OR expires_at > ?)
 			ORDER BY created_at DESC`, serviceID, now)
 	} else {
-		rows, err = s.db.Query(`
+		rows, err = s.readDB.Query(`
 			SELECT `+shareSelectColumns+`
 			FROM share_links
 			WHERE expires_at = '' OR expires_at > ?
@@ -302,7 +331,7 @@ func (s *Store) LookupShareByKey(rawKey string) (*domain.ShareLink, error) {
 	hash := sha256.Sum256([]byte(rawKey))
 	hashHex := hex.EncodeToString(hash[:])
 
-	row := s.db.QueryRow(`SELECT `+shareSelectColumns+` FROM share_links WHERE token_hash = ?`, hashHex)
+	row := s.readDB.QueryRow(`SELECT `+shareSelectColumns+` FROM share_links WHERE token_hash = ?`, hashHex)
 	l, err := scanShareRow(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -313,18 +342,13 @@ func (s *Store) LookupShareByKey(rawKey string) (*domain.ShareLink, error) {
 	return &l, nil
 }
 
-// LookupShareLinkByToken aliases LookupShareByKey for callers holding either a slug or kws_ token.
-func (s *Store) LookupShareLinkByToken(rawKey string) (*domain.ShareLink, error) {
-	return s.LookupShareByKey(rawKey)
-}
-
 // GetShareLink fetches a ShareLink by ID without modifying used_count.
 func (s *Store) GetShareLink(id string) (*domain.ShareLink, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, nil
 	}
-	row := s.db.QueryRow(`SELECT `+shareSelectColumns+` FROM share_links WHERE id = ?`, id)
+	row := s.readDB.QueryRow(`SELECT `+shareSelectColumns+` FROM share_links WHERE id = ?`, id)
 	l, err := scanShareRow(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

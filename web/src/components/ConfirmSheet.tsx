@@ -1,8 +1,9 @@
 import { GlassSheet } from './GlassSheet';
-import { useKeyway } from '../lib/store';
+import { useOverlayActions, useOverlayState } from '../lib/store';
 
 export function ConfirmSheet() {
-  const { confirmState, closeConfirm } = useKeyway();
+  const { confirmState } = useOverlayState();
+  const { closeConfirm } = useOverlayActions();
   const open = Boolean(confirmState?.open);
 
   return (

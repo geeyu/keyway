@@ -697,15 +697,15 @@ func ValidateShareCapability(raw ShareCapability) (ShareCapability, error) {
 	}
 }
 
-// ValidateSharePasscode checks optional passcode constraints (4..64 runes when provided).
+// ValidateSharePasscode checks optional passcode constraints (4..64 runes and <= 72 UTF-8 bytes for bcrypt).
 func ValidateSharePasscode(raw string) (string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" {
 		return "", nil
 	}
 	n := len([]rune(p))
-	if n < 4 || n > 64 {
-		return "", fmt.Errorf("%w: passcode must be 4-64 characters", ErrInvalidInput)
+	if n < 4 || n > 64 || len(p) > 72 {
+		return "", fmt.Errorf("%w: passcode must be 4-64 characters (max 72 bytes)", ErrInvalidInput)
 	}
 	if strings.ContainsAny(p, "\r\n\x00") {
 		return "", fmt.Errorf("%w: passcode contains invalid control characters", ErrInvalidInput)

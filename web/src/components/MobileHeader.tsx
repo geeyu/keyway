@@ -1,6 +1,6 @@
 import { Bell, Plus, Search } from 'lucide-react';
 import { triggerHaptic } from '../lib/haptics';
-import { useKeyway } from '../lib/store';
+import { useGatewayData, useNavigation, useOverlayActions, useTelemetry } from '../lib/store';
 import { KeywayMark } from './KeywayMark';
 
 /**
@@ -9,17 +9,10 @@ import { KeywayMark } from './KeywayMark';
  * Caps right-side actions at <= 3 buttons on 375px so title + live status pill never squeeze.
  */
 export function MobileHeader({ onOpenPush }: { onOpenPush: () => void }) {
-  const {
-    tab,
-    setTab,
-    services,
-    activeSharesCount,
-    health,
-    openEditor,
-    openNewShare,
-    pushSubscribed,
-    setCmdOpen
-  } = useKeyway();
+  const { tab, setTab } = useNavigation();
+  const { services, activeSharesCount, pushSubscribed } = useGatewayData();
+  const { health } = useTelemetry();
+  const { openEditor, openNewShare, setCmdOpen } = useOverlayActions();
 
   const total = services.length;
   const up = services.filter((s) => health[s.id]?.status === 'up').length;

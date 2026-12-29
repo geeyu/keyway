@@ -14,7 +14,7 @@ import { GlassIconTile } from '../components/ServiceAvatar';
 import { copyText } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
 import type { GlassTone } from '../lib/icons';
-import { useKeyway } from '../lib/store';
+import { useOverlayActions } from '../lib/store';
 import {
   InsetGroup,
   InsetRow,
@@ -111,6 +111,26 @@ function statusInfo(s: Pm2Service): { label: string; dot: string; tone: string }
   return { label: s.status === 'stopped' ? '已停止' : s.status, dot: 'bg-slate-400', tone: 'text-[var(--t-text-muted)]' };
 }
 
+const MAX_LOG_CHARS = 200_000;
+
+/**
+ * Safely extracts plain text from optional upstream HTML log chunks without ever
+ * attaching HTML to the live DOM or executing inline event handlers.
+ */
+function safeHtmlToPlainText(rawHtml: string): string {
+  if (!rawHtml) return '';
+  if (typeof DOMParser !== 'undefined') {
+    const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
+    return doc.body?.textContent || '';
+  }
+  return rawHtml.replace(/<[^>]*>/g, '');
+}
+
+function appendBoundedLog(prev: string, chunk: string): string {
+  const combined = prev + chunk;
+  return combined.length > MAX_LOG_CHARS ? combined.slice(combined.length - MAX_LOG_CHARS) : combined;
+}
+
 export function Pm2NativeView({
   service,
   basePath,
@@ -119,7 +139,7 @@ export function Pm2NativeView({
   backSignal,
   onNavChange
 }: NativeModuleProps) {
-  const { confirm } = useKeyway();
+  const { confirm } = useOverlayActions();
   const [snap, setSnap] = useState<Pm2Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -129,16 +149,16 @@ export function Pm2NativeView({
   const [busySet, setBusySet] = useState<Set<string>>(() => new Set());
   const [selectedName, setSelectedName] = useState<string | null>(null);
 
-  // Detail / Log state
+  // Detail / Log state (strictly plain text — zero raw HTML injection)
   const [logType, setLogType] = useState<'out' | 'err'>('out');
   const [logLive, setLogLive] = useState(true);
   const [logFilter, setLogFilter] = useState('');
   const [logPath, setLogPath] = useState('—');
-  const [logHtml, setLogHtml] = useState('');
   const [logPlain, setLogPlain] = useState('');
   const [logLoading, setLogLoading] = useState(false);
   const logBodyRef = useRef<HTMLDivElement | null>(null);
   const logEsRef = useRef<EventSource | null>(null);
+  const logReqSeqRef = useRef(0);
   const lastBackRef = useRef(backSignal);
 
   const apiJson = useCallback(
@@ -239,24 +259,24 @@ export function Pm2NativeView({
     [apiJson, confirm, fetchSnapshot]
   );
 
-  // Load & stream logs for selected service
+  // Load snapshot logs for selected service (SSE lifecycle is owned exclusively by the effect below)
   const loadLogs = useCallback(async () => {
     if (!selectedName) return;
-    logEsRef.current?.close();
-    logEsRef.current = null;
+    const seq = ++logReqSeqRef.current;
     setLogLoading(true);
     try {
-      const res = await apiJson<{ path: string; size: number; html: string; plain: string }>(
+      const res = await apiJson<{ path: string; size: number; html?: string; plain?: string }>(
         `api/services/${encodeURIComponent(selectedName)}/logs?lines=240&type=${logType}`
       );
+      if (seq !== logReqSeqRef.current) return;
       setLogPath(`${res.path} · ${fmtBytes(res.size)}`);
-      setLogHtml(res.html || '');
-      setLogPlain(res.plain || '');
+      const text = res.plain ?? safeHtmlToPlainText(res.html || '');
+      setLogPlain(text.length > MAX_LOG_CHARS ? text.slice(text.length - MAX_LOG_CHARS) : text);
     } catch (e: any) {
-      setLogHtml('');
+      if (seq !== logReqSeqRef.current) return;
       setLogPlain(`日志读取失败：${e.message}`);
     } finally {
-      setLogLoading(false);
+      if (seq === logReqSeqRef.current) setLogLoading(false);
     }
   }, [apiJson, selectedName, logType]);
 
@@ -279,13 +299,10 @@ export function Pm2NativeView({
     logEsRef.current = es;
     es.addEventListener('chunk', (ev: MessageEvent) => {
       try {
-        const d = JSON.parse(ev.data);
-        if (d.html) {
-          setLogHtml((prev) => prev + d.html);
-          const tmp = document.createElement('div');
-          tmp.innerHTML = d.html;
-          const plainAdd = tmp.textContent || '';
-          setLogPlain((prev) => prev + plainAdd);
+        const d = JSON.parse(ev.data) as { plain?: string; html?: string };
+        const plainAdd = typeof d.plain === 'string' ? d.plain : d.html ? safeHtmlToPlainText(d.html) : '';
+        if (plainAdd) {
+          setLogPlain((prev) => appendBoundedLog(prev, plainAdd));
         }
       } catch {
         // ignore
@@ -301,7 +318,7 @@ export function Pm2NativeView({
     if (logBodyRef.current) {
       logBodyRef.current.scrollTop = logBodyRef.current.scrollHeight;
     }
-  }, [logHtml, logPlain, logFilter]);
+  }, [logPlain, logFilter]);
 
   const selectedSvc = useMemo(
     () => (selectedName && snap ? snap.services.find((s) => s.name === selectedName) || null : null),
@@ -682,8 +699,8 @@ export function Pm2NativeView({
                   <span className="text-slate-400">正在加载日志…</span>
                 ) : filteredLogText !== null ? (
                   filteredLogText
-                ) : logHtml ? (
-                  <div dangerouslySetInnerHTML={{ __html: logHtml }} />
+                ) : logPlain ? (
+                  logPlain
                 ) : (
                   <span className="text-slate-400">（暂无日志输出）</span>
                 )}

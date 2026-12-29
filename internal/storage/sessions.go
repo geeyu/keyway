@@ -62,7 +62,7 @@ func (s *Store) IsSessionActive(id string, sessionVersion int64) (bool, error) {
 		expiresAt string
 		revokedAt string
 	)
-	err := s.db.QueryRow(
+	err := s.readDB.QueryRow(
 		`SELECT session_version, expires_at, revoked_at FROM sessions WHERE id = ?`,
 		id,
 	).Scan(&ver, &expiresAt, &revokedAt)
@@ -105,7 +105,7 @@ func (s *Store) TouchSession(id, ip string, newExpiry time.Time) error {
 // ListActiveSessions returns all non-revoked, non-expired sessions for the current version.
 func (s *Store) ListActiveSessions(sessionVersion int64) ([]domain.Session, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
-	rows, err := s.db.Query(`
+	rows, err := s.readDB.Query(`
 		SELECT id, session_version, ip, user_agent, device_label, created_at, last_seen_at, expires_at
 		FROM sessions
 		WHERE session_version = ? AND revoked_at = '' AND expires_at > ?

@@ -11,7 +11,7 @@ import {
   UserRound
 } from 'lucide-react';
 import { boot, firstChar } from '../lib/api';
-import { useKeyway } from '../lib/store';
+import { useGatewayData, useNavigation, useOverlayActions, useTelemetry } from '../lib/store';
 import type { TabKey } from '../lib/types';
 import { KeywayMark } from './KeywayMark';
 import { ServiceAvatar } from './ServiceAvatar';
@@ -37,19 +37,10 @@ export function DesktopSidebar({
   compact?: boolean;
   onToggleCompact?: () => void;
 }) {
-  const {
-    tab,
-    setTab,
-    activeServiceId,
-    openServiceIds,
-    openApp,
-    services,
-    activeSharesCount,
-    health,
-    settings,
-    setCmdOpen,
-    setInstallOpen
-  } = useKeyway();
+  const { tab, setTab, activeServiceId, openServiceIds, openApp } = useNavigation();
+  const { services, activeSharesCount, settings } = useGatewayData();
+  const { health } = useTelemetry();
+  const { setCmdOpen, setInstallOpen } = useOverlayActions();
 
   const total = services.length;
   const down = services.filter((s) => health[s.id]?.status === 'down').length;

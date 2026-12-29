@@ -58,6 +58,7 @@ type Prober struct {
 	onUpdate     func(map[string]domain.HealthState)
 	onTransition func(Transition)
 
+	probeSem  chan struct{} // serializes overlapping ProbeAll calls while honoring ctx cancellation
 	iconMu    sync.RWMutex
 	iconCache map[string]cachedFavicon
 }
@@ -85,6 +86,7 @@ func NewProber(dialer *proxy.SafeDialer) *Prober {
 		httpClient:   makeClient(false),
 		insecureHTTP: makeClient(true),
 		states:       make(map[string]domain.HealthState),
+		probeSem:     make(chan struct{}, 1),
 		iconCache:    make(map[string]cachedFavicon),
 	}
 }
@@ -121,7 +123,16 @@ func (p *Prober) Snapshot() map[string]domain.HealthState {
 }
 
 // ProbeAll checks every service concurrently with bounded parallelism and updates cached states.
+// Overlapping ProbeAll invocations are serialized via probeSem so an older slow probe
+// can never overwrite a newer service list or double-fire transition alerts.
 func (p *Prober) ProbeAll(ctx context.Context, services []domain.Service) map[string]domain.HealthState {
+	select {
+	case p.probeSem <- struct{}{}:
+		defer func() { <-p.probeSem }()
+	case <-ctx.Done():
+		return p.Snapshot()
+	}
+
 	active := make(map[string]domain.Service, len(services))
 	for _, s := range services {
 		active[s.ID] = s
@@ -145,6 +156,11 @@ func (p *Prober) ProbeAll(ctx context.Context, services []domain.Service) map[st
 		}(i, svc)
 	}
 	wg.Wait()
+
+	// Never commit partial or cancellation-aborted probe results as "down" transitions.
+	if ctx.Err() != nil {
+		return p.Snapshot()
+	}
 
 	p.mu.Lock()
 	for id := range p.states {
@@ -288,6 +304,17 @@ func (p *Prober) TestConnectivity(ctx context.Context, svc domain.Service) domai
 func (p *Prober) InvalidateFavicon(serviceID string) {
 	p.iconMu.Lock()
 	delete(p.iconCache, serviceID)
+	p.iconMu.Unlock()
+}
+
+// PruneIcons evicts cached favicons for services that no longer exist.
+func (p *Prober) PruneIcons(activeIDs map[string]bool) {
+	p.iconMu.Lock()
+	for id := range p.iconCache {
+		if !activeIDs[id] {
+			delete(p.iconCache, id)
+		}
+	}
 	p.iconMu.Unlock()
 }
 

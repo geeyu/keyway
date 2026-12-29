@@ -55,7 +55,7 @@ func (s *Store) AddPasskey(name, credentialID, credentialJSON string) (domain.Pa
 
 // ListPasskeys returns all enrolled passkeys newest-first.
 func (s *Store) ListPasskeys() ([]domain.Passkey, error) {
-	rows, err := s.db.Query(`
+	rows, err := s.readDB.Query(`
 		SELECT id, name, credential_id, credential_json, created_at, last_used_at
 		FROM passkeys ORDER BY created_at DESC, id ASC`)
 	if err != nil {
@@ -83,7 +83,7 @@ func (s *Store) ListPasskeys() ([]domain.Passkey, error) {
 // CountPasskeys returns the number of enrolled passkeys.
 func (s *Store) CountPasskeys() (int, error) {
 	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM passkeys`).Scan(&n); err != nil {
+	if err := s.readDB.QueryRow(`SELECT COUNT(*) FROM passkeys`).Scan(&n); err != nil {
 		return 0, err
 	}
 	return n, nil

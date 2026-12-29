@@ -36,13 +36,13 @@ func (s *Store) LogAudit(ev domain.AuditEvent) error {
 		return fmt.Errorf("insert audit event: %w", err)
 	}
 
-	// Periodic retention pruning every 500 writes so the database stays compact.
+	// Periodic retention pruning every 500 writes using an indexed primary-key boundary.
 	s.audits++
 	if s.audits%500 == 0 {
 		_, _ = s.db.Exec(`
-			DELETE FROM audit_events WHERE id NOT IN (
-				SELECT id FROM audit_events ORDER BY id DESC LIMIT ?
-			)`, maxAuditRows)
+			DELETE FROM audit_events WHERE id < (
+				SELECT id FROM audit_events ORDER BY id DESC LIMIT 1 OFFSET ?
+			)`, maxAuditRows-1)
 	}
 	return nil
 }
@@ -83,7 +83,7 @@ func (s *Store) QueryAudit(q domain.AuditQuery) ([]domain.AuditEvent, int, error
 	}
 
 	var total int
-	if err := s.db.QueryRow(`SELECT COUNT(1) FROM audit_events`+where, args...).Scan(&total); err != nil {
+	if err := s.readDB.QueryRow(`SELECT COUNT(1) FROM audit_events`+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count audit events: %w", err)
 	}
 	if total == 0 || q.Offset >= total {
@@ -91,7 +91,7 @@ func (s *Store) QueryAudit(q domain.AuditQuery) ([]domain.AuditEvent, int, error
 	}
 
 	pageArgs := append(append([]any{}, args...), q.Limit, q.Offset)
-	rows, err := s.db.Query(`
+	rows, err := s.readDB.Query(`
 		SELECT id, ts, action, target, result, ip, detail
 		FROM audit_events`+where+`
 		ORDER BY ts DESC, id DESC LIMIT ? OFFSET ?`, pageArgs...)
@@ -121,7 +121,7 @@ func (s *Store) QueryAudit(q domain.AuditQuery) ([]domain.AuditEvent, int, error
 
 // AuditActions returns the sorted distinct action names recorded in SQLite.
 func (s *Store) AuditActions() ([]string, error) {
-	rows, err := s.db.Query(`SELECT DISTINCT action FROM audit_events ORDER BY action ASC`)
+	rows, err := s.readDB.Query(`SELECT DISTINCT action FROM audit_events ORDER BY action ASC`)
 	if err != nil {
 		return nil, err
 	}

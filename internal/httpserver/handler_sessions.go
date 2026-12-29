@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"sync"
@@ -92,9 +93,9 @@ func (s *Server) touchSessionAsync(sid, ip string, newExpiry time.Time) {
 		s.sessTrack.entries[sid] = e
 	}
 	s.sessTrack.mu.Unlock()
-	go func() {
+	s.goBg(func(context.Context) {
 		_ = s.store.TouchSession(sid, ip, newExpiry)
-	}()
+	})
 }
 
 // issueTrackedSession creates a SQLite-tracked device session and emits Set-Cookie.

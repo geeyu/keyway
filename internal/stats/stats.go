@@ -105,7 +105,8 @@ func (c *Collector) ServiceFor(id, name, path string) *ServiceCounters {
 	return sc
 }
 
-// PruneServices drops counter maps for services that no longer exist.
+// PruneServices drops counter maps for services that no longer exist while
+// preserving the aggregate "__shares__" bucket across reloads.
 func (c *Collector) PruneServices(activeIDs map[string]bool) {
 	if c == nil {
 		return
@@ -113,6 +114,9 @@ func (c *Collector) PruneServices(activeIDs map[string]bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for id := range c.services {
+		if id == "__shares__" {
+			continue
+		}
 		if !activeIDs[id] {
 			delete(c.services, id)
 			delete(c.labels, id)

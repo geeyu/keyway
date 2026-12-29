@@ -90,7 +90,7 @@ func (s *Store) UpsertPushSubscription(endpoint, p256dh, authKey, deviceLabel, u
 
 // ListPushSubscriptions returns all registered Web Push subscriptions newest first.
 func (s *Store) ListPushSubscriptions() ([]domain.PushSubscription, error) {
-	rows, err := s.db.Query(
+	rows, err := s.readDB.Query(
 		`SELECT id, endpoint, p256dh, auth, device_label, user_agent, created_at, last_used_at
 		 FROM push_subscriptions ORDER BY created_at DESC`,
 	)
@@ -130,14 +130,6 @@ func (s *Store) DeletePushSubscription(id string) error {
 	return nil
 }
 
-// DeletePushSubscriptionByEndpoint removes a stale/expired push subscription by endpoint.
-func (s *Store) DeletePushSubscriptionByEndpoint(endpoint string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM push_subscriptions WHERE endpoint = ?`, endpoint)
-	return err
-}
-
 // TouchPushSubscription records the last successful delivery timestamp.
 func (s *Store) TouchPushSubscription(id string) error {
 	s.mu.Lock()
@@ -150,7 +142,7 @@ func (s *Store) TouchPushSubscription(id string) error {
 // CountPushSubscriptions returns the number of active subscribed devices.
 func (s *Store) CountPushSubscriptions() (int, error) {
 	var n int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM push_subscriptions`).Scan(&n); err != nil {
+	if err := s.readDB.QueryRow(`SELECT COUNT(*) FROM push_subscriptions`).Scan(&n); err != nil {
 		return 0, err
 	}
 	return n, nil

@@ -20,11 +20,6 @@ func TestNormalizeAndScopeShareTargetPath(t *testing.T) {
 		t.Fatal("expected error for .. traversal")
 	}
 
-	// Redirect URL escaping
-	if redir := BuildShareRedirectURL("/p/reports", "/20261221-编排.html"); redir != "/p/reports/20261221-%E7%BC%96%E6%8E%92.html" {
-		t.Fatalf("redirect escaped = %q", redir)
-	}
-
 	// Directory scope enforcement
 	if !SharePathAllowed("/20261217-lecture-studio/", "/20261217-lecture-studio/") {
 		t.Fatal("dir itself must be allowed")
@@ -60,5 +55,22 @@ func TestNormalizeAndScopeShareTargetPath(t *testing.T) {
 	}
 	if SharePathAllowed("/20261221-编排.html", "/other.html") {
 		t.Fatal("other file must be DENIED")
+	}
+
+	// Multi-level subdirectory shares must stay confined to parentDir (never widen to top-level dir).
+	if !SharePathAllowed("/projects/public-demo/compare", "/projects/public-demo/app.js") {
+		t.Fatal("same parentDir asset must be allowed")
+	}
+	if SharePathAllowed("/projects/public-demo/compare", "/projects/private-finance/dashboard") {
+		t.Fatal("sibling project under top-level dir must be DENIED")
+	}
+	if SharePathAllowed("/teams/alpha/report.html", "/teams/beta/secret.png") {
+		t.Fatal("sibling team sub-asset under top-level dir must be DENIED")
+	}
+	if SharePathAllowed("/teams/alpha/report.html", "/teams/alpha/other.html") {
+		t.Fatal("sibling HTML in same dir must be DENIED for single-file share")
+	}
+	if !SharePathAllowed("/teams/alpha/report.html", "/teams/alpha/chart.png") {
+		t.Fatal("same-dir static sub-asset must be allowed for single-file share")
 	}
 }

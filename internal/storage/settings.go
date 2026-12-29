@@ -11,7 +11,7 @@ import (
 
 // GetSettings loads gateway settings from the key-value settings table with defaults applied.
 func (s *Store) GetSettings() (domain.Settings, error) {
-	rows, err := s.db.Query(`SELECT key, value FROM settings`)
+	rows, err := s.readDB.Query(`SELECT key, value FROM settings`)
 	if err != nil {
 		return domain.Settings{}, fmt.Errorf("load settings: %w", err)
 	}

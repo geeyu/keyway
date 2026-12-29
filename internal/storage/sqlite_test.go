@@ -183,3 +183,50 @@ func TestTokensAndAuditInSQLite(t *testing.T) {
 		t.Fatalf("unexpected actions: %v err=%v", actions, err)
 	}
 }
+
+func TestReadWriteSplitAndOffLockValidation(t *testing.T) {
+	s := openTestStore(t)
+
+	if _, err := s.AddService(domain.Service{Name: "Seed", Port: 8080}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a slow DNS/selfCheck inside AddService and verify concurrent reads
+	// via readDB complete immediately without waiting for the slow check or write lock.
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := s.AddService(domain.Service{Name: "SlowDNS", Port: 9090}, func(host string, port int) error {
+			close(entered)
+			<-release
+			return nil
+		})
+		errCh <- err
+	}()
+
+	<-entered
+	start := time.Now()
+	svcs, err := s.ListServices()
+	if err != nil || len(svcs) != 1 {
+		close(release)
+		t.Fatalf("concurrent ListServices during slow AddService failed: len=%d err=%v", len(svcs), err)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		close(release)
+		t.Fatalf("read blocked behind slow selfCheck: took %v", time.Since(start))
+	}
+	close(release)
+	if err := <-errCh; err != nil {
+		t.Fatalf("slow AddService failed: %v", err)
+	}
+
+	// Maintenance & idempotent Close must not panic.
+	s.RunMaintenance()
+	if err := s.Close(); err != nil {
+		t.Fatalf("first close: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("second close should be idempotent: %v", err)
+	}
+}

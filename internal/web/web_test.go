@@ -114,35 +114,16 @@ func TestRendererTemplatesAndAssetSecurity(t *testing.T) {
 		}
 	}
 
-	// Valid individual static CSS & Nano Banana WebP/PNG icon assets return 200 with immutable cache.
+	// Valid individual static CSS & active icon assets return 200 with immutable cache.
 	for _, rel := range []string{
 		"tokens.css",
+		"auth.css",
+		"app_shell.css",
 		"js/auth-fx.js",
 		"img/auth-bg.webp",
 		"img/brand-128.webp",
 		"img/apple-touch-icon.png",
 		"img/favicon-64.png",
-		"img/perm-private.webp",
-		"img/perm-lan.webp",
-		"img/perm-lan-only.webp",
-		"img/perm-public.webp",
-		"img/art-gateway.webp",
-		"img/art-push.webp",
-		"img/art-vault.webp",
-		"img/svc-ai.webp",
-		"img/svc-code.webp",
-		"img/svc-terminal.webp",
-		"img/svc-jupyter.webp",
-		"img/svc-chart.webp",
-		"img/svc-database.webp",
-		"img/svc-docker.webp",
-		"img/svc-server.webp",
-		"img/svc-globe.webp",
-		"img/svc-folder.webp",
-		"img/svc-doc.webp",
-		"img/svc-media.webp",
-		"img/svc-design.webp",
-		"img/svc-game.webp",
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/_/assets/"+r.AssetVersion()+"/"+rel, nil)
 		rr := httptest.NewRecorder()
@@ -150,6 +131,23 @@ func TestRendererTemplatesAndAssetSecurity(t *testing.T) {
 		if rr.Code != http.StatusOK || !strings.Contains(rr.Header().Get("Cache-Control"), "immutable") || rr.Body.Len() < 500 {
 			t.Fatalf("asset %s status=%d len=%d cc=%q", rel, rr.Code, rr.Body.Len(), rr.Header().Get("Cache-Control"))
 		}
+	}
+
+	// Guest/unauthenticated base.html pages (such as share unlock / 404) must NOT register /sw.js,
+	// preventing anonymous share visitors from precaching the owner console SPA.
+	rrUnlock := httptest.NewRecorder()
+	r.RenderShareUnlock(rrUnlock, http.StatusUnauthorized, ShareUnlockPageData{
+		SiteTitle: "Keyway",
+		ShareName: "Guest Doc",
+		ShareKey:  "demo",
+		Next:      "/s/demo/",
+	})
+	if strings.Contains(rrUnlock.Body.String(), "serviceWorker") {
+		t.Fatal("share unlock page must not register owner console /sw.js")
+	}
+	swScript := string(r.ServiceWorkerJS())
+	if strings.Contains(swScript, "perm-private.webp") {
+		t.Fatal("ServiceWorkerJS should not precache deleted perm-*.webp assets")
 	}
 	for _, ic := range []struct {
 		name string

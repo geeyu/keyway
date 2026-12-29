@@ -49,12 +49,6 @@ Run "keyway daemon <subcommand> --help" for detailed flags.
 `
 
 func defaultDaemonDataDir() string {
-	if v := strings.TrimSpace(os.Getenv("KEYWAY_DATA_DIR")); v != "" {
-		return v
-	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return filepath.Join(home, ".local", "share", "keyway")
-	}
 	return defaultDataDir()
 }
 
@@ -275,7 +269,7 @@ func runDaemonInstall(args []string) error {
 	port := fs.Int("port", envIntOrDefault("KEYWAY_PORT", domain.DefaultPort), "Listen port (1-65535)")
 	host := fs.String("host", envOrDefault("KEYWAY_HOST", domain.DefaultHost), "Listen address")
 	dataDirFlag := fs.String("data-dir", defaultDaemonDataDir(), "Data directory for keyway.db and logs")
-	title := fs.String("title", envOrDefault("KEYWAY_TITLE", domain.DefaultSiteTitle), "Gateway site title")
+	title := fs.String("title", envOrDefault("KEYWAY_TITLE", ""), "Optional runtime site title override (empty = use SQLite setting)")
 	publicOrigin := fs.String("public-origin", envOrDefault("KEYWAY_PUBLIC_ORIGIN", ""), "Public origin URL (e.g. https://gateway.example.com)")
 	trustedProxy := fs.String("trusted-proxy", envOrDefault("KEYWAY_TRUSTED_PROXY", ""), "Trusted reverse proxy CIDR (e.g. 127.0.0.1/32)")
 	if err := fs.Parse(args); err != nil {
@@ -557,6 +551,8 @@ func runCommandInteractive(name string, args ...string) error {
 var (
 	systemdPortRe    = regexp.MustCompile(`--port(?:=|\s+)(\d+)`)
 	systemdDataDirRe = regexp.MustCompile(`Environment=KEYWAY_DATA_DIR=("[^"]+"|\S+)`)
+	systemdFlagDirRe = regexp.MustCompile(`--data-dir(?:=|\s+)("[^"]+"|\S+)`)
+	systemdWorkDirRe = regexp.MustCompile(`(?m)^WorkingDirectory=(.+)$`)
 	plistPortRe      = regexp.MustCompile(`<string>--port</string>\s*<string>(\d+)</string>`)
 	plistDataDirRe   = regexp.MustCompile(`<string>--data-dir</string>\s*<string>([^<]+)</string>`)
 )
@@ -592,8 +588,19 @@ func detectDaemonDataDir() string {
 	case "linux":
 		if p, err := systemdUnitPath(); err == nil {
 			if b, err := os.ReadFile(p); err == nil {
-				if m := systemdDataDirRe.FindStringSubmatch(string(b)); len(m) == 2 {
+				content := string(b)
+				if m := systemdDataDirRe.FindStringSubmatch(content); len(m) == 2 {
 					return strings.Trim(m[1], `"`)
+				}
+				if m := systemdFlagDirRe.FindStringSubmatch(content); len(m) == 2 {
+					return strings.Trim(m[1], `"`)
+				}
+				if m := systemdWorkDirRe.FindStringSubmatch(content); len(m) == 2 {
+					wd := strings.TrimSpace(strings.Trim(m[1], `"`))
+					candidate := filepath.Join(wd, "data")
+					if _, serr := os.Stat(filepath.Join(candidate, "keyway.db")); serr == nil {
+						return candidate
+					}
 				}
 			}
 		}

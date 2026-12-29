@@ -117,7 +117,6 @@ func runServe(args []string) error {
 		Addr:              addr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 
@@ -128,7 +127,10 @@ func runServe(args []string) error {
 	// Signal handling: SIGINT/SIGTERM for graceful shutdown, SIGHUP for live reload.
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(sigCh)
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		for sig := range sigCh {
 			if sig == syscall.SIGHUP {
 				if err := srv.Reload(); err != nil {
@@ -140,6 +142,7 @@ func runServe(args []string) error {
 			}
 			log.Printf("received %s, shutting down gracefully", sig)
 			bgCancel()
+			srv.ShutdownSubsystems()
 			shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			if err := httpServer.Shutdown(shutCtx); err != nil {
 				log.Printf("graceful shutdown error: %v; forcing close", err)
@@ -178,6 +181,11 @@ func runServe(args []string) error {
 	}
 	if serveErr != nil && serveErr != http.ErrServerClosed {
 		return serveErr
+	}
+	// Wait for httpServer.Shutdown to finish draining in-flight HTTP handlers
+	// before defer srv.Close() and defer st.Close() run.
+	if serveErr == http.ErrServerClosed {
+		<-shutdownDone
 	}
 	return nil
 }

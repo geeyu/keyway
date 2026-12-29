@@ -77,28 +77,6 @@ func NormalizeShareTargetPath(raw, servicePrefix string) (string, error) {
 	return cleaned, nil
 }
 
-// BuildShareRedirectURL constructs the escaped redirect destination for a redeemed share link.
-func BuildShareRedirectURL(prefix, targetPath string) string {
-	pfx := strings.TrimRight(prefix, "/")
-	if targetPath == "" {
-		return pfx + "/"
-	}
-	pathPart := targetPath
-	queryPart := ""
-	if qIdx := strings.IndexByte(targetPath, '?'); qIdx >= 0 {
-		pathPart = targetPath[:qIdx]
-		queryPart = targetPath[qIdx+1:]
-	}
-	if !strings.HasPrefix(pathPart, "/") {
-		pathPart = "/" + pathPart
-	}
-	escaped := (&url.URL{Path: pfx + pathPart}).EscapedPath()
-	if queryPart != "" {
-		return escaped + "?" + queryPart
-	}
-	return escaped
-}
-
 // SharePathAllowed verifies whether remainingPath (relative to service root) is
 // within the authorized scope of targetPath.
 //   - targetPath == ""  -> entire service allowed.
@@ -163,18 +141,33 @@ func SharePathAllowed(targetPath, remainingPath string) bool {
 	if strings.HasPrefix(reqClean, "/assets/") {
 		return true
 	}
-	// If the shared page lives inside a report subdirectory (e.g. /20261217-lecture-studio/compare
-	// or /20261217-lecture-studio/design/overview.html), allow sibling assets inside that report folder.
+	// If the shared page lives inside a subdirectory, confine companion access strictly
+	// to its immediate parentDir (never widen 3+ level paths up to a top-level folder):
+	// - For extensionless app routes (e.g. /20261217-lecture-studio/compare), allow resources within parentDir.
+	// - For concrete single files (e.g. /teams/alpha/report.html), allow ONLY static sub-assets
+	//   (CSS/JS/images/fonts) within parentDir and deny sibling HTML/data documents or directory listings.
 	parentDir := pathpkg.Dir(scopePath)
 	if parentDir != "/" && parentDir != "." {
-		// Walk up to the top-level report folder under "/" if nested inside /<report>/design/...
-		parts := strings.Split(strings.TrimPrefix(scopePath, "/"), "/")
-		if len(parts) >= 2 && parts[0] != "" {
-			topDir := "/" + parts[0] + "/"
-			if reqClean == topDir || strings.HasPrefix(reqClean, topDir) || reqClean+"/" == topDir {
+		dirScope := strings.TrimRight(parentDir, "/") + "/"
+		inFolder := reqClean == dirScope || strings.HasPrefix(reqClean, dirScope) || reqClean+"/" == dirScope
+		if inFolder {
+			if pathpkg.Ext(scopePath) == "" {
 				return true
 			}
+			return isShareSubAsset(reqClean)
 		}
 	}
 	return false
+}
+
+func isShareSubAsset(p string) bool {
+	switch strings.ToLower(pathpkg.Ext(p)) {
+	case ".css", ".js", ".mjs", ".map",
+		".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".ico", ".avif",
+		".woff", ".woff2", ".ttf", ".otf",
+		".mp4", ".webm", ".mp3", ".wav":
+		return true
+	default:
+		return false
+	}
 }

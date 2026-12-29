@@ -1,8 +1,9 @@
 import { useRef } from 'react';
-import { Copy, ExternalLink, Globe, Lock, Pencil, Share2, Shield, Smartphone, Wifi } from 'lucide-react';
-import type { AccessMode, Service } from '../lib/types';
+import { Copy, ExternalLink, Pencil, Share2, Smartphone } from 'lucide-react';
+import type { Service } from '../lib/types';
 import { GlassSheet } from '../components/GlassSheet';
 import { ServiceAvatar } from '../components/ServiceAvatar';
+import { AccessModeBadge, HealthStatusBadge } from '../components/ServiceBadges';
 import { Sparkline } from '../components/Sparkline';
 import {
   copyText,
@@ -11,20 +12,16 @@ import {
   publicOrigin,
   serviceAccessMode,
   serviceAppURL,
+  servicePreferredURL,
   serviceProxyURL
 } from '../lib/api';
-import { accessModeMeta } from '../lib/icons';
-import { useKeyway } from '../lib/store';
-
-const PERM_GLYPH: Record<AccessMode, typeof Lock> = {
-  private: Lock,
-  lan: Wifi,
-  lan_only: Shield,
-  public: Globe
-};
+import { useGatewayData, useOverlayActions, useOverlayState, useTelemetry } from '../lib/store';
 
 export function ServiceDetailSheet() {
-  const { detailSvc, setDetailSvc, health, settings, setShareSvc, openEditor } = useKeyway();
+  const { detailSvc } = useOverlayState();
+  const { setDetailSvc, openShare, openEditor } = useOverlayActions();
+  const { settings } = useGatewayData();
+  const { health } = useTelemetry();
   const lastRef = useRef<Service | null>(null);
   if (detailSvc) lastRef.current = detailSvc;
   const svc = detailSvc || lastRef.current;
@@ -32,27 +29,12 @@ export function ServiceDetailSheet() {
 
   const h = svc ? health[svc.id] : undefined;
   const mode = svc ? serviceAccessMode(svc) : 'private';
-  const meta = accessModeMeta(mode);
-  const PermIcon = PERM_GLYPH[mode];
   const proxyPath = svc ? serviceProxyURL(svc) : '/';
   const appPath = svc ? serviceAppURL(svc) : '/';
   const pub = publicOrigin(settings);
   const lan = lanOrigin(settings);
-  const preferredURL = mode === 'lan_only' && lan ? lan + proxyPath : pub + proxyPath;
+  const preferredURL = svc ? servicePreferredURL(svc, settings) : pub + '/';
   const appFullURL = mode === 'lan_only' && lan ? lan + appPath : pub + appPath;
-
-  const statusText =
-    !h || h.status === 'unknown'
-      ? '未探测'
-      : h.status === 'up'
-        ? `在线${h.latency_ms !== undefined ? ` · ${h.latency_ms < 1 ? '<1ms' : `${h.latency_ms}ms`}` : ''}`
-        : '离线';
-  const statusTone =
-    h?.status === 'up'
-      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-      : h?.status === 'down'
-        ? 'bg-red-500/15 text-red-600 dark:text-red-400'
-        : 'bg-[var(--kw-well)] text-[var(--kw-text-2)]';
 
   return (
     <GlassSheet
@@ -86,7 +68,7 @@ export function ServiceDetailSheet() {
               type="button"
               onClick={() => {
                 close();
-                setTimeout(() => setShareSvc(svc), 240);
+                setTimeout(() => openShare(svc), 240);
               }}
               className="kw-btn-sec h-9 px-3 kw-text-meta"
             >
@@ -129,27 +111,9 @@ export function ServiceDetailSheet() {
     >
       {svc && (
       <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-surface)]">
-        <DetailRow
-          k="运行状态"
-          v={
-            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium tabular ${statusTone}`}>
-              <span className="h-1.5 w-1.5 rounded-full bg-current" />
-              {statusText}
-            </span>
-          }
-        />
+        <DetailRow k="运行状态" v={<HealthStatusBadge health={h} />} />
         <DetailRow k="延迟趋势" v={<Sparkline history={h?.history} />} />
-        <DetailRow
-          k="访问权限"
-          v={
-            <span
-              className={`inline-flex h-[24px] items-center gap-1 rounded-full px-2.5 text-xs font-medium leading-none whitespace-nowrap ${meta.toneClass}`}
-            >
-              <PermIcon className="h-3 w-3 shrink-0" strokeWidth={1.9} />
-              <span>{meta.label}</span>
-            </span>
-          }
-        />
+        <DetailRow k="访问权限" v={<AccessModeBadge mode={mode} variant="full" />} />
         <DetailRow k="独立 App 入口" v={<span className="break-all font-mono text-xs">{appFullURL}</span>} />
         <DetailRow
           k="公网入口"

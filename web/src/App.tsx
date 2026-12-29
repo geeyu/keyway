@@ -1,28 +1,106 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { MotionConfig } from 'motion/react';
 import { Toaster } from 'sonner';
 import { AmbientBackdrop } from './components/AmbientBackdrop';
 import { AppWorkspaceView } from './components/AppWorkspaceView';
-import { CommandPalette } from './components/CommandPalette';
-import { ConfirmSheet } from './components/ConfirmSheet';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { MobileHeader } from './components/MobileHeader';
 import { MobileTabBar } from './components/MobileTabBar';
 import { TopBar } from './components/TopBar';
-import { KeywayProvider, useKeyway } from './lib/store';
-import { InstallPWASheet } from './sheets/InstallPWASheet';
-import { PushSheet } from './sheets/PushSheet';
-import { ServiceActionSheet } from './sheets/ServiceActionSheet';
-import { ServiceDetailSheet } from './sheets/ServiceDetailSheet';
-import { ServiceEditorSheet } from './sheets/ServiceEditorSheet';
-import { ShareSheet } from './sheets/ShareSheet';
+import { KeywayProvider, useNavigation, useOverlayState } from './lib/store';
 import { AppsView } from './views/AppsView';
 
-// Route-level lazy loading for secondary tabs (keeps initial bundle lean)
+// Route-level lazy loading for secondary tabs
 const SharesView = lazy(() => import('./views/SharesView').then((m) => ({ default: m.SharesView })));
 const PulseView = lazy(() => import('./views/PulseView').then((m) => ({ default: m.PulseView })));
 const LogsView = lazy(() => import('./views/LogsView').then((m) => ({ default: m.LogsView })));
 const MeView = lazy(() => import('./views/MeView').then((m) => ({ default: m.MeView })));
+
+// On-demand lazy loading for off-screen modals & sheets (zero cost on first paint)
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const ConfirmSheet = lazy(() =>
+  import('./components/ConfirmSheet').then((m) => ({ default: m.ConfirmSheet }))
+);
+const InstallPWASheet = lazy(() =>
+  import('./sheets/InstallPWASheet').then((m) => ({ default: m.InstallPWASheet }))
+);
+const PushSheet = lazy(() =>
+  import('./sheets/PushSheet').then((m) => ({ default: m.PushSheet }))
+);
+const ServiceActionSheet = lazy(() =>
+  import('./sheets/ServiceActionSheet').then((m) => ({ default: m.ServiceActionSheet }))
+);
+const ServiceDetailSheet = lazy(() =>
+  import('./sheets/ServiceDetailSheet').then((m) => ({ default: m.ServiceDetailSheet }))
+);
+const ServiceEditorSheet = lazy(() =>
+  import('./sheets/ServiceEditorSheet').then((m) => ({ default: m.ServiceEditorSheet }))
+);
+const ShareSheet = lazy(() =>
+  import('./sheets/ShareSheet').then((m) => ({ default: m.ShareSheet }))
+);
+
+/**
+ * Defers downloading and mounting a lazy overlay until its first open, then keeps
+ * it mounted so Vaul / Framer Motion close animations finish cleanly without flicker.
+ */
+function LazyMount({ active, children }: { active: boolean; children: ReactNode }) {
+  const [mounted, setMounted] = useState(active);
+  useEffect(() => {
+    if (active && !mounted) setMounted(true);
+  }, [active, mounted]);
+  if (!mounted) return null;
+  return <Suspense fallback={null}>{children}</Suspense>;
+}
+
+function GlobalOverlays({
+  pushOpen,
+  setPushOpen
+}: {
+  pushOpen: boolean;
+  setPushOpen: (v: boolean) => void;
+}) {
+  const {
+    cmdOpen,
+    editorState,
+    actionSvc,
+    detailSvc,
+    shareCreatorState,
+    installOpen,
+    confirmState
+  } = useOverlayState();
+
+  return (
+    <>
+      <LazyMount active={cmdOpen}>
+        <CommandPalette />
+      </LazyMount>
+      <LazyMount active={Boolean(actionSvc)}>
+        <ServiceActionSheet />
+      </LazyMount>
+      <LazyMount active={Boolean(detailSvc)}>
+        <ServiceDetailSheet />
+      </LazyMount>
+      <LazyMount active={editorState.open}>
+        <ServiceEditorSheet />
+      </LazyMount>
+      <LazyMount active={shareCreatorState.open}>
+        <ShareSheet />
+      </LazyMount>
+      <LazyMount active={pushOpen}>
+        <PushSheet open={pushOpen} onOpenChange={setPushOpen} />
+      </LazyMount>
+      <LazyMount active={installOpen}>
+        <InstallPWASheet />
+      </LazyMount>
+      <LazyMount active={Boolean(confirmState?.open)}>
+        <ConfirmSheet />
+      </LazyMount>
+    </>
+  );
+}
 
 function ViewSkeleton() {
   return (
@@ -50,7 +128,7 @@ function ViewSkeleton() {
 }
 
 function KeywayShell() {
-  const { tab, activeServiceId, workspaceFocused } = useKeyway();
+  const { tab, activeServiceId, workspaceFocused } = useNavigation();
   const [pushOpen, setPushOpen] = useState(false);
   const [railExpanded, setRailExpanded] = useState(false);
 
@@ -113,15 +191,7 @@ function KeywayShell() {
           </div>
         </div>
 
-        {/* Modals & Sheets */}
-        <CommandPalette />
-        <ServiceActionSheet />
-        <ServiceDetailSheet />
-        <ServiceEditorSheet />
-        <ShareSheet />
-        <PushSheet open={pushOpen} onOpenChange={setPushOpen} />
-        <InstallPWASheet />
-        <ConfirmSheet />
+        <GlobalOverlays pushOpen={pushOpen} setPushOpen={setPushOpen} />
 
         <Toaster
           position="top-center"

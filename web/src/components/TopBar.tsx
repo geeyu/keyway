@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Search, X } from 'lucide-react';
-import { useKeyway } from '../lib/store';
+import { useGatewayData, useNavigation, useOverlayActions, useSearch } from '../lib/store';
 import { ServiceAvatar } from './ServiceAvatar';
 
 /**
@@ -9,15 +9,10 @@ import { ServiceAvatar } from './ServiceAvatar';
  * (no duplicate service online pill competing with the Apps Command Deck).
  */
 export function TopBar({ onOpenPush }: { onOpenPush: () => void }) {
-  const {
-    tab,
-    searchQuery,
-    setSearchQuery,
-    services,
-    pushSubscribed,
-    openApp,
-    setCmdOpen
-  } = useKeyway();
+  const { tab, openApp } = useNavigation();
+  const { searchQuery, setSearchQuery } = useSearch();
+  const { services, pushSubscribed } = useGatewayData();
+  const { setCmdOpen } = useOverlayActions();
 
   const [focused, setFocused] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);

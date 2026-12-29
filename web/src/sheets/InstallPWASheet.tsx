@@ -5,7 +5,7 @@ import { KeywayMark } from '../components/KeywayMark';
 import { SpringSegmented } from '../components/native/NativePrimitives';
 import { boot, copyText, lanOrigin } from '../lib/api';
 import { triggerHaptic } from '../lib/haptics';
-import { useKeyway } from '../lib/store';
+import { useGatewayData, useOverlayActions, useOverlayState } from '../lib/store';
 
 interface EntryOption {
   value: string;
@@ -14,7 +14,9 @@ interface EntryOption {
 }
 
 export function InstallPWASheet() {
-  const { installOpen, setInstallOpen, settings } = useKeyway();
+  const { installOpen } = useOverlayState();
+  const { setInstallOpen } = useOverlayActions();
+  const { settings } = useGatewayData();
   const title = settings.site_title || boot.site_title || 'Keyway';
 
   const pubUrl = settings.public_origin ? `${settings.public_origin.replace(/\/+$/, '')}/` : '';

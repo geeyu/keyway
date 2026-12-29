@@ -4,12 +4,9 @@ import {
   ArrowUp,
   Copy,
   ExternalLink,
-  Globe,
   Info,
-  Lock,
   Pencil,
   Share2,
-  Shield,
   Smartphone,
   Trash2,
   Wifi
@@ -17,42 +14,31 @@ import {
 import { toast } from 'sonner';
 import { GlassSheet } from '../components/GlassSheet';
 import { ServiceAvatar } from '../components/ServiceAvatar';
+import { AccessModeBadge, formatLatency } from '../components/ServiceBadges';
 import {
   api,
   copyText,
   lanOrigin,
-  publicOrigin,
   serviceAccessMode,
   serviceAppURL,
+  servicePreferredURL,
   serviceProxyURL
 } from '../lib/api';
-import { accessModeMeta } from '../lib/icons';
-import { useKeyway } from '../lib/store';
-import type { AccessMode, Service } from '../lib/types';
-
-const PERM_GLYPH: Record<AccessMode, typeof Lock> = {
-  private: Lock,
-  lan: Wifi,
-  lan_only: Shield,
-  public: Globe
-};
+import {
+  useGatewayData,
+  useNavigation,
+  useOverlayActions,
+  useOverlayState,
+  useTelemetry
+} from '../lib/store';
+import type { Service } from '../lib/types';
 
 export function ServiceActionSheet() {
-  const {
-    actionSvc,
-    setActionSvc,
-    services,
-    health,
-    settings,
-    activeServiceId,
-    workspacePages,
-    openShare,
-    setDetailSvc,
-    openEditor,
-    openApp,
-    confirm,
-    reloadServices
-  } = useKeyway();
+  const { actionSvc } = useOverlayState();
+  const { setActionSvc, openShare, setDetailSvc, openEditor, confirm } = useOverlayActions();
+  const { activeServiceId, openApp } = useNavigation();
+  const { services, settings, workspacePages, reloadServices } = useGatewayData();
+  const { health } = useTelemetry();
 
   const lastSvcRef = useRef<Service | null>(null);
   if (actionSvc) lastSvcRef.current = actionSvc;
@@ -60,10 +46,7 @@ export function ServiceActionSheet() {
 
   const close = () => setActionSvc(null);
   const mode = svc ? serviceAccessMode(svc) : 'private';
-  const modeMeta = accessModeMeta(mode);
-  const PermIcon = PERM_GLYPH[mode];
   const lan = lanOrigin(settings);
-  const pub = publicOrigin(settings);
   const h = svc ? health[svc.id] : undefined;
 
   const sameCat = svc
@@ -137,12 +120,10 @@ export function ServiceActionSheet() {
 
   const activeSubpage = svc && activeServiceId === svc.id ? workspacePages[svc.id] || null : null;
 
-  const primaryCopyURL = svc
-    ? (mode === 'lan_only' && lan ? lan : pub) + serviceProxyURL(svc)
-    : '';
+  const primaryCopyURL = svc ? servicePreferredURL(svc, settings) : '';
 
   const subtitle = svc
-    ? `${h?.status === 'up' ? `在线 ${h.latency_ms !== undefined && h.latency_ms < 1 ? '<1ms' : `${h.latency_ms ?? 0}ms`} · ` : h?.status === 'down' ? '离线 · ' : ''}/p${svc.path}/ → ${svc.scheme === 'static' ? `static://${svc.backend_path || '/'}` : `${svc.host}:${svc.port}`}`
+    ? `${h?.status === 'up' ? `在线 ${formatLatency(h.latency_ms) || '0ms'} · ` : h?.status === 'down' ? '离线 · ' : ''}/p${svc.path}/ → ${svc.scheme === 'static' ? `static://${svc.backend_path || '/'}` : `${svc.host}:${svc.port}`}`
     : '';
 
   return (
@@ -156,12 +137,7 @@ export function ServiceActionSheet() {
         svc ? (
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate">{svc.name}</span>
-            <span
-              className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-xs font-semibold leading-none ${modeMeta.toneClass}`}
-            >
-              <PermIcon className="h-3 w-3 shrink-0" strokeWidth={2.25} />
-              <span>{modeMeta.shortLabel}</span>
-            </span>
+            <AccessModeBadge mode={mode} />
           </span>
         ) : (
           ''

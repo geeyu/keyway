@@ -2,45 +2,34 @@ import { useEffect, useRef } from 'react';
 import { Command } from 'cmdk';
 import {
   Activity,
-  Globe,
-  Lock,
   Plus,
   RefreshCw,
   ScrollText,
   Search,
   Share2,
-  Shield,
   Smartphone,
-  UserRound,
-  Wifi
+  UserRound
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { serviceAccessMode } from '../lib/api';
 import { accessModeMeta } from '../lib/icons';
-import { useKeyway } from '../lib/store';
-import type { AccessMode } from '../lib/types';
+import {
+  useGatewayData,
+  useNavigation,
+  useOverlayActions,
+  useOverlayState,
+  useTelemetry
+} from '../lib/store';
 import { acquireDesktopScrollLock } from './GlassSheet';
 import { ServiceAvatar } from './ServiceAvatar';
-
-const PERM_GLYPH: Record<AccessMode, typeof Lock> = {
-  private: Lock,
-  lan: Wifi,
-  lan_only: Shield,
-  public: Globe
-};
+import { AccessModeBadge } from './ServiceBadges';
 
 export function CommandPalette() {
-  const {
-    cmdOpen,
-    setCmdOpen,
-    services,
-    setTab,
-    openApp,
-    openEditor,
-    openNewShare,
-    probeHealth,
-    setInstallOpen
-  } = useKeyway();
+  const { cmdOpen } = useOverlayState();
+  const { setCmdOpen, openEditor, openNewShare, setInstallOpen } = useOverlayActions();
+  const { services } = useGatewayData();
+  const { setTab, openApp } = useNavigation();
+  const { probeHealth } = useTelemetry();
 
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -104,7 +93,6 @@ export function CommandPalette() {
                     {services.map((svc) => {
                       const mode = serviceAccessMode(svc);
                       const meta = accessModeMeta(mode);
-                      const PermIcon = PERM_GLYPH[mode];
                       return (
                         <Command.Item
                           key={svc.id}
@@ -121,12 +109,7 @@ export function CommandPalette() {
                             <span className="truncate font-medium">{svc.name}</span>
                           </span>
                           <span className="flex shrink-0 items-center gap-2">
-                            <span
-                              className={`inline-flex h-5 items-center gap-1 rounded-full px-2 text-xs font-semibold leading-none ${meta.toneClass}`}
-                            >
-                              <PermIcon className="h-2.5 w-2.5 shrink-0" strokeWidth={2.25} />
-                              <span>{meta.shortLabel}</span>
-                            </span>
+                            <AccessModeBadge mode={mode} size="xs" />
                             <span className="hidden font-mono text-xs text-[var(--color-text-muted)] sm:inline">
                               /p{svc.path}/
                             </span>

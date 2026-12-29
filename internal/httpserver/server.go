@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/geeyu/keyway/internal/auth"
@@ -52,6 +53,12 @@ type Server struct {
 	totpLimiter  *auth.RateLimiter
 	shareLimiter *auth.RateLimiter
 	opts         Options
+
+	bgMu     sync.Mutex
+	bgClosed bool
+	bgCtx    context.Context
+	bgCancel context.CancelFunc
+	bgWG     sync.WaitGroup
 }
 
 // New constructs and initializes a Server from an opened SQLite store.
@@ -73,6 +80,7 @@ func New(store *storage.Store, opts Options) (*Server, error) {
 	prober := health.NewProber(dialer)
 	authenticator := auth.New(settings.SessionSecret, settings.SessionTTL, settings.TrustedProxy)
 
+	bgCtx, bgCancel := context.WithCancel(context.Background())
 	s := &Server{
 		store:        store,
 		auth:         authenticator,
@@ -89,6 +97,8 @@ func New(store *storage.Store, opts Options) (*Server, error) {
 		totpLimiter:  auth.NewRateLimiter(10, 15*time.Minute),
 		shareLimiter: auth.NewRateLimiter(10, 15*time.Minute),
 		opts:         opts,
+		bgCtx:        bgCtx,
+		bgCancel:     bgCancel,
 	}
 	prober.SetOnUpdate(func(h map[string]domain.HealthState) {
 		s.sse.broadcast("health", map[string]any{
@@ -170,56 +180,123 @@ func (s *Server) Reload() error {
 		activeIDs[svc.ID] = true
 	}
 	s.proxy.PruneServices(activeIDs)
+	s.health.PruneIcons(activeIDs)
 	s.sessTrack.clear()
 	return nil
 }
 
+// goBg launches a lifecycle-tracked background goroutine tied to Server's shutdown context.
+// Once ShutdownSubsystems / Close begins, new tasks are silently skipped so nothing touches
+// SQLite after store.Close().
+func (s *Server) goBg(fn func(ctx context.Context)) {
+	s.bgMu.Lock()
+	if s.bgClosed {
+		s.bgMu.Unlock()
+		return
+	}
+	ctx := s.bgCtx
+	s.bgWG.Add(1)
+	s.bgMu.Unlock()
+
+	go func() {
+		defer s.bgWG.Done()
+		fn(ctx)
+	}()
+}
+
+// triggerProbeAsync runs a single bounded background health probe snapshot.
+func (s *Server) triggerProbeAsync() {
+	s.goBg(func(ctx context.Context) {
+		snap := s.router.Snapshot()
+		if len(snap.Services) == 0 {
+			return
+		}
+		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		s.health.ProbeAll(pctx, snap.Services)
+	})
+}
+
 // StartBackground runs:
 //  1. lightweight SQLite PRAGMA data_version polling (2s) so CLI changes hot-sync live;
-//  2. periodic backend health probing (30s, plus an initial probe).
+//  2. periodic backend health probing (30s, plus an initial probe);
+//  3. low-priority hourly SQLite maintenance (stale sessions/shares + PRAGMA optimize).
 //
-// Stop it by cancelling ctx.
+// Stop it by cancelling ctx or calling ShutdownSubsystems().
 func (s *Server) StartBackground(ctx context.Context) {
 	// Initial health probe.
-	go func() {
+	s.goBg(func(bgCtx context.Context) {
+		runCtx, cancel := mergeCancel(ctx, bgCtx)
+		defer cancel()
 		snap := s.router.Snapshot()
 		if len(snap.Services) > 0 {
-			s.health.ProbeAll(ctx, snap.Services)
+			s.health.ProbeAll(runCtx, snap.Services)
 		}
-	}()
+	})
 
-	syncTicker := time.NewTicker(2 * time.Second)
-	healthTicker := time.NewTicker(30 * time.Second)
-	go func() {
+	s.goBg(func(bgCtx context.Context) {
+		runCtx, cancel := mergeCancel(ctx, bgCtx)
+		defer cancel()
+		syncTicker := time.NewTicker(2 * time.Second)
+		healthTicker := time.NewTicker(30 * time.Second)
+		maintTicker := time.NewTicker(1 * time.Hour)
 		defer syncTicker.Stop()
 		defer healthTicker.Stop()
+		defer maintTicker.Stop()
 		for {
 			select {
-			case <-ctx.Done():
+			case <-runCtx.Done():
 				return
 			case <-syncTicker.C:
 				dv, err := s.store.DataVersion()
 				if err == nil && dv != s.router.Snapshot().DataVersion {
 					if rerr := s.Reload(); rerr != nil {
-						log.Printf("[keyway] hot reload failed: %v", rerr)
+						log.Printf("hot reload failed: %v", rerr)
 					} else {
-						log.Printf("[keyway] reloaded state from sqlite (data_version=%d)", dv)
-						go s.health.ProbeAll(ctx, s.router.Snapshot().Services)
+						log.Printf("reloaded state from sqlite (data_version=%d)", dv)
+						s.triggerProbeAsync()
 					}
 				}
 			case <-healthTicker.C:
 				snap := s.router.Snapshot()
 				if len(snap.Services) > 0 {
-					s.health.ProbeAll(ctx, snap.Services)
+					s.health.ProbeAll(runCtx, snap.Services)
 				}
+			case <-maintTicker.C:
+				s.store.RunMaintenance()
 			}
 		}
-	}()
+	})
 }
 
-// Close releases idle proxy connections. Caller closes the store after HTTP shutdown.
-func (s *Server) Close() {
+// mergeCancel derives a child context cancelled when either a or b completes.
+func mergeCancel(a, b context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(a)
+	stop := context.AfterFunc(b, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}
+
+// ShutdownSubsystems closes active SSE streams and cancels background tasks BEFORE
+// http.Server.Shutdown so long-lived SSE connections never stall graceful restarts.
+func (s *Server) ShutdownSubsystems() {
+	s.bgMu.Lock()
+	s.bgClosed = true
+	cancel := s.bgCancel
+	s.bgMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	s.sse.closeAll()
+}
+
+// Close shuts down subsystems, waits for tracked background goroutines to exit,
+// and releases idle proxy connections. Caller closes the store afterward.
+func (s *Server) Close() {
+	s.ShutdownSubsystems()
+	s.bgWG.Wait()
 	s.proxy.Close()
 }
 
@@ -361,7 +438,7 @@ func (s *Server) audit(action domain.AuditAction, target string, result domain.A
 		IP:     ip,
 		Detail: detail,
 	}); err != nil {
-		log.Printf("[keyway] audit write error: %v", err)
+		log.Printf("audit write error: %v", err)
 	}
 }
 

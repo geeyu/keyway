@@ -103,4 +103,12 @@ func TestTrustedProxyAndClientIP(t *testing.T) {
 	if a.IsSecureRequest(spoof, "") {
 		t.Fatal("spoofed X-Forwarded-Proto from untrusted peer must not mark secure")
 	}
+
+	// Spoofed leftmost XFF behind a trusted proxy appending real client IP must return the rightmost untrusted IP.
+	xffSpoof := httptest.NewRequest(http.MethodGet, "/", nil)
+	xffSpoof.RemoteAddr = "127.0.0.1:43211"
+	xffSpoof.Header.Set("X-Forwarded-For", "127.0.0.1, 1.1.1.1, 198.51.100.42")
+	if ip := a.ClientIP(xffSpoof); ip != "198.51.100.42" {
+		t.Fatalf("rightmost untrusted XFF client IP = %q, want 198.51.100.42", ip)
+	}
 }
