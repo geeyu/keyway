@@ -23,7 +23,7 @@ export function MobileTabBar() {
   return (
     <nav
       aria-label="底部导航"
-      className="kw-glass-tabbar fixed inset-x-0 bottom-0 z-40 lg:hidden"
+      className="kw-glass-tabbar relative z-40 shrink-0 lg:hidden"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <div className="grid h-[var(--size-tabbar)] grid-cols-5 px-1.5">

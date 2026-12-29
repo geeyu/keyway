@@ -1,4 +1,4 @@
-import{j as e}from"./react-vendor-DzCZKOD9.js";import{G as r}from"./GlassSheet-BQc3oGyw.js";import{c as o}from"./index-CmBHMIpv.js";import{af as l}from"./icons-vendor-uPtKoE2k.js";import"./motion-vendor-D3Vqaf_Y.js";const d=[{label:"对外分享任意内网链接 / 本地文件 / 服务子路径（/s/<key>/ 独立代理）",cmd:`keyway share http://127.0.0.1:8899/report/ --ttl 7d --passcode auto
+import{j as e}from"./react-vendor-DzCZKOD9.js";import{G as r}from"./GlassSheet-CCRoUqCs.js";import{c as o}from"./index-C-kt508u.js";import{af as l}from"./icons-vendor-C8mjlplF.js";import"./motion-vendor-D3Vqaf_Y.js";const d=[{label:"对外分享任意内网链接 / 本地文件 / 服务子路径（/s/<key>/ 独立代理）",cmd:`keyway share http://127.0.0.1:8899/report/ --ttl 7d --passcode auto
 keyway share ./dist/ --slug demo-preview --permanent
 keyway share docs/guide/ --lan --readonly
 keyway share ls && keyway share clean`},{label:"向手机发送原生系统推送通知（替代 Bark）",cmd:`keyway remote notify --title "构建完成" --body "点击直达服务" --url "/_/"

@@ -39,38 +39,43 @@ export function ServiceRouteTable({
             const mode = serviceAccessMode(svc);
             const proxyPath = serviceProxyURL(svc);
             const preferredURL = servicePreferredURL(svc, settings);
+            const backendLabel =
+              svc.scheme === 'static'
+                ? `static · ${svc.backend_path || '/'}`
+                : `${svc.host}:${svc.port}`;
             return (
               <tr key={svc.id}>
-                <td>
+                <td className="min-w-56">
                   <button
                     type="button"
                     onClick={() => onOpen(svc)}
-                    className="flex min-w-0 max-w-xs cursor-pointer items-center gap-2.5 text-left"
+                    title={svc.name}
+                    className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 text-left"
                   >
                     <ServiceAvatar svc={svc} size="xs" />
-                    <span className="truncate font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-primary)]">
+                    <span className="min-w-0 flex-1 truncate font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-primary)]">
                       {svc.name}
                     </span>
                   </button>
                 </td>
-                <td className="font-mono text-xs text-[var(--color-text-secondary)]">
+                <td className="whitespace-nowrap font-mono text-xs text-[var(--color-text-secondary)]">
                   {proxyPath}
                 </td>
                 <td className="font-mono text-xs text-[var(--color-text-muted)] tabular">
-                  {svc.scheme === 'static'
-                    ? `static · ${svc.backend_path || '/'}`
-                    : `${svc.host}:${svc.port}`}
+                  <span className="block max-w-52 truncate" title={backendLabel}>
+                    {backendLabel}
+                  </span>
                 </td>
-                <td className="kw-text-meta text-[var(--color-text-secondary)]">
+                <td className="whitespace-nowrap kw-text-meta text-[var(--color-text-secondary)]">
                   {svc.category || '未分类'}
                 </td>
-                <td>
+                <td className="whitespace-nowrap">
                   <AccessModeBadge mode={mode} />
                 </td>
-                <td>
+                <td className="whitespace-nowrap">
                   <HealthStatusBadge health={h} compact />
                 </td>
-                <td>
+                <td className="whitespace-nowrap">
                   <div className="flex items-center justify-end gap-1">
                     <button
                       type="button"

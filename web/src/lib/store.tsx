@@ -27,6 +27,7 @@ export interface NavigationContextValue {
   setWorkspaceFocused: (v: boolean) => void;
   openApp: (svc: Service) => void;
   closeApp: (targetTab?: TabKey) => void;
+  closeSession: (svcId: string) => void;
   sharesServiceFilter: string;
   setSharesServiceFilter: (serviceId: string) => void;
   openSharesManager: (serviceId?: string) => void;
@@ -172,6 +173,10 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
 
   const activeServiceIdRef = useRef<string | null>(activeServiceId);
   activeServiceIdRef.current = activeServiceId;
+  const openServiceIdsRef = useRef<string[]>(openServiceIds);
+  openServiceIdsRef.current = openServiceIds;
+  const servicesRef = useRef<Service[]>(services);
+  servicesRef.current = services;
   const suppressPopReopenUntilRef = useRef(0);
   const siteTitleRef = useRef(settings.site_title || boot.site_title || 'Keyway');
   siteTitleRef.current = settings.site_title || boot.site_title || 'Keyway';
@@ -226,6 +231,31 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
     }
     document.title = `控制台 — ${siteTitleRef.current}`;
   }, []);
+
+  const closeSession = useCallback(
+    (svcId: string) => {
+      const remaining = openServiceIdsRef.current.filter((id) => id !== svcId);
+      setOpenServiceIds(remaining);
+      setWorkspacePages((prev) => {
+        if (!prev[svcId]) return prev;
+        const next = { ...prev };
+        delete next[svcId];
+        return next;
+      });
+      if (activeServiceIdRef.current === svcId) {
+        const fallbackId = remaining[remaining.length - 1];
+        const fallbackSvc = fallbackId
+          ? servicesRef.current.find((s) => s.id === fallbackId) || null
+          : null;
+        if (fallbackSvc) {
+          openApp(fallbackSvc);
+        } else {
+          closeApp('apps');
+        }
+      }
+    },
+    [openApp, closeApp]
+  );
 
   const setTab = useCallback((t: TabKey) => {
     setActiveServiceId(null);
@@ -401,7 +431,7 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((v) => !v);
-      } else if (!typing && e.key === '/' && !cmdOpenRef.current) {
+      } else if (!typing && e.key === '/' && !cmdOpenRef.current && !document.querySelector('[role="dialog"]')) {
         const topInput = document.getElementById('kw-top-search') as HTMLInputElement | null;
         if (topInput) {
           e.preventDefault();
@@ -494,11 +524,12 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
       setWorkspaceFocused,
       openApp,
       closeApp,
+      closeSession,
       sharesServiceFilter,
       setSharesServiceFilter,
       openSharesManager
     }),
-    [tab, setTab, activeServiceId, openServiceIds, workspaceFocused, openApp, closeApp, sharesServiceFilter, openSharesManager]
+    [tab, setTab, activeServiceId, openServiceIds, workspaceFocused, openApp, closeApp, closeSession, sharesServiceFilter, openSharesManager]
   );
 
   const searchValue = useMemo<SearchContextValue>(

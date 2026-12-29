@@ -132,37 +132,17 @@ body {
   }
 
   .kw-glass-topbar {
-    isolation: isolate;
+    background-color: var(--kw-glass-fill-bar);
+    backdrop-filter: var(--kw-glass-blur-bar);
     border-bottom: var(--border-width-default) solid var(--kw-glass-border-rim);
     box-shadow: var(--kw-bar-shadow);
   }
 
-  .kw-glass-topbar::before {
-    content: "";
-    position: absolute;
-    inset: var(--space-0);
-    z-index: var(--kw-z-behind);
-    pointer-events: none;
-    background-color: var(--kw-glass-fill-bar);
-    backdrop-filter: var(--kw-glass-blur-bar);
-    transform: translateZ(0);
-  }
-
   .kw-glass-tabbar {
-    isolation: isolate;
+    background-color: var(--kw-glass-fill-hover);
+    backdrop-filter: var(--kw-glass-blur-bar);
     border-top: var(--border-width-default) solid var(--kw-glass-border-rim);
     box-shadow: var(--kw-dock-shadow);
-  }
-
-  .kw-glass-tabbar::before {
-    content: "";
-    position: absolute;
-    inset: var(--space-0);
-    z-index: var(--kw-z-behind);
-    pointer-events: none;
-    background-color: var(--kw-glass-fill-strong);
-    backdrop-filter: var(--kw-glass-blur-bar);
-    transform: translateZ(0);
   }
 
   .kw-nav-item-active {
@@ -195,20 +175,10 @@ body {
 
   .kw-glass-dock {
     position: relative;
-    isolation: isolate;
+    background-color: var(--kw-glass-fill-hover);
+    backdrop-filter: var(--kw-glass-blur-bar);
     border-top: var(--border-width-default) solid var(--kw-glass-border-rim);
     box-shadow: var(--kw-dock-shadow);
-  }
-
-  .kw-glass-dock::before {
-    content: "";
-    position: absolute;
-    inset: var(--space-0);
-    z-index: var(--kw-z-behind);
-    pointer-events: none;
-    background-color: var(--kw-glass-fill-strong);
-    backdrop-filter: var(--kw-glass-blur-bar);
-    transform: translateZ(0);
   }
 
   /* L1: Sole High-Contrast Machined Optical-Gel Cobalt Primary CTA (APCA Lc 87.2, WCAG 6.7:1) */
@@ -382,7 +352,7 @@ body {
     justify-content: center;
     gap: var(--space-1-5);
     min-height: var(--size-control-touch);
-    padding: 0 var(--space-3);
+    padding: var(--space-0) var(--space-3);
     border-radius: var(--radius-full);
     font-size: var(--font-size-meta);
     font-weight: var(--font-weight-medium);

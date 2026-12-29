@@ -244,7 +244,7 @@ export function LogsView() {
       </section>
 
       {/* Filter Bar (Clean Liquid Glass Pill Bar + Symmetrical Mobile Dropdowns) */}
-      <div className="relative z-30 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="relative z-10 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="no-scrollbar max-w-full overflow-x-auto">
           <SpringSegmented
             layoutId="kw-logs-result-filter"
@@ -252,7 +252,8 @@ export function LogsView() {
             value={resultFilter}
             onChange={setResultFilter}
             options={RESULT_TABS}
-            className="w-full justify-between sm:w-auto"
+            className="flex w-full sm:inline-flex sm:w-auto"
+            buttonClassName="flex-1 sm:flex-none"
           />
         </div>
 

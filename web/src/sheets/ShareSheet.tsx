@@ -89,6 +89,8 @@ export function ShareSheet() {
 
   const lastSvcRef = useRef<Service | null>(null);
   const advancedSectionRef = useRef<HTMLDivElement | null>(null);
+  const targetUrlRef = useRef<HTMLInputElement | null>(null);
+  const customTtlRef = useRef<HTMLInputElement | null>(null);
 
   const activeSvc = useMemo(() => {
     if (preset?.service && isContextualService) return preset.service;
@@ -259,9 +261,12 @@ export function ShareSheet() {
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const handleCreate = async () => {
+    if (creating) return;
     setErrMsg('');
     if (!effectiveTTL.valid) {
       setErrMsg('自定义有效期需填写大于 0 的整数（最长支持 10 年）');
+      customTtlRef.current?.focus();
+      customTtlRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
 
@@ -295,6 +300,8 @@ export function ShareSheet() {
             ? '请填写服务器本地文件或目录绝对路径，例如 /var/www/reports/'
             : '请填写内网目标 URL，例如 http://127.0.0.1:8899/report/'
         );
+        targetUrlRef.current?.focus();
+        targetUrlRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
       body.target_url = raw;
@@ -449,9 +456,9 @@ export function ShareSheet() {
           </div>
         ) : (
           <button
-            type="button"
+            type="submit"
+            form="kw-share-creator-form"
             disabled={creating}
-            onClick={() => void handleCreate()}
             className="kw-btn-primary h-11 w-full rounded-full text-sm"
           >
             {creating ? '正在生成…' : '生成分享链接并复制'}
@@ -469,9 +476,18 @@ export function ShareSheet() {
           onClose={closeShareCreator}
         />
       ) : (
-        <div className="space-y-4">
+        <form
+          id="kw-share-creator-form"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleCreate();
+          }}
+          className="space-y-4"
+        >
           {errMsg && (
             <div
+              id="kw-share-form-error"
               role="alert"
               className="rounded-[var(--radius-md)] border border-red-600/25 bg-[var(--color-accent-danger-soft)] px-3.5 py-2.5 kw-text-meta text-[var(--color-accent-danger)]"
             >
@@ -555,12 +571,15 @@ export function ShareSheet() {
                       : '原始内网地址（独立代理，不污染应用列表）'}
                   </label>
                   <input
+                    ref={targetUrlRef}
                     id="kw-share-target-url"
                     type="text"
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
-                    className="kw-input font-mono"
+                    aria-invalid={Boolean(errMsg && !targetURL.trim())}
+                    aria-describedby={errMsg ? 'kw-share-form-error' : undefined}
+                    className={`kw-input font-mono ${errMsg && !targetURL.trim() ? 'border-[var(--color-accent-danger)]' : ''}`}
                     value={targetURL}
                     onChange={(e) => {
                       setTargetURL(e.target.value);
@@ -702,15 +721,20 @@ export function ShareSheet() {
                   自定义有效时长数值
                 </label>
                 <input
+                  ref={customTtlRef}
                   id="kw-share-custom-ttl"
                   type="number"
                   min={1}
-                  max={3650}
                   inputMode="numeric"
+                  aria-invalid={Boolean(errMsg && !effectiveTTL.valid)}
+                  aria-describedby={errMsg ? 'kw-share-form-error' : undefined}
                   value={customDurationVal}
-                  onChange={(e) => setCustomDurationVal(e.target.value)}
+                  onChange={(e) => {
+                    setCustomDurationVal(e.target.value);
+                    if (errMsg) setErrMsg('');
+                  }}
                   placeholder="时长"
-                  className="kw-input w-24 shrink-0 font-mono tabular"
+                  className={`kw-input w-24 shrink-0 font-mono tabular ${errMsg && !effectiveTTL.valid ? 'border-[var(--color-accent-danger)]' : ''}`}
                 />
                 <div className="kw-segmented grid flex-1 grid-cols-3" role="group" aria-label="自定义时长单位">
                   {(
@@ -925,7 +949,7 @@ export function ShareSheet() {
               </span>
             </button>
           )}
-        </div>
+        </form>
       )}
     </GlassSheet>
   );

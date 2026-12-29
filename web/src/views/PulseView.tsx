@@ -194,7 +194,9 @@ export function PulseView() {
                         <span className="truncate text-sm font-semibold tracking-tight text-[var(--color-text-primary)]">
                           {row.svc.name}
                         </span>
-                        <AccessModeBadge mode={mode} size="xs" className="hidden sm:inline-flex" />
+                        <span className="hidden sm:inline-flex">
+                          <AccessModeBadge mode={mode} size="xs" />
+                        </span>
                         <span className="hidden font-mono text-xs text-[var(--color-text-muted)] sm:inline">
                           /p{row.svc.path}/
                         </span>
@@ -221,7 +223,9 @@ export function PulseView() {
                     {/* Row 2: Mobile shows access badge + metrics + sparkline cleanly; desktop shows metrics */}
                     <div className="mt-1 flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <AccessModeBadge mode={mode} size="xs" className="sm:hidden" />
+                        <span className="inline-flex sm:hidden">
+                          <AccessModeBadge mode={mode} size="xs" />
+                        </span>
                         <span className="truncate font-mono text-xs text-[var(--color-text-muted)] tabular">
                           {fmtNum(row.requests)} 请求 · {fmtBytes(row.bytes_out)}
                         </span>

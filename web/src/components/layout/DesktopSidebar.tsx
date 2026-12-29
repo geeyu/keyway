@@ -8,7 +8,8 @@ import {
   Search,
   Share2,
   Smartphone,
-  UserRound
+  UserRound,
+  X
 } from 'lucide-react';
 import { boot, firstChar } from '../../lib/api';
 import { useGatewayData, useNavigation, useOverlayActions, useTelemetry } from '../../lib/store';
@@ -37,7 +38,7 @@ export function DesktopSidebar({
   compact?: boolean;
   onToggleCompact?: () => void;
 }) {
-  const { tab, setTab, activeServiceId, openServiceIds, openApp } = useNavigation();
+  const { tab, setTab, activeServiceId, openServiceIds, openApp, closeSession } = useNavigation();
   const { services, activeSharesCount, settings } = useGatewayData();
   const { health } = useTelemetry();
   const { setCmdOpen, setInstallOpen } = useOverlayActions();
@@ -57,7 +58,7 @@ export function DesktopSidebar({
           type="button"
           onClick={() => setTab('apps')}
           title={`${title} · 返回应用总览`}
-          aria-label="返回应用总览"
+          aria-label="Keyway 首页"
           className="cursor-pointer transition-opacity hover:opacity-85"
         >
           <KeywayMark className="h-8 w-8" />
@@ -230,25 +231,38 @@ export function DesktopSidebar({
               const isUp = h?.status === 'up';
               const isDown = h?.status === 'down';
               return (
-                <button
+                <div
                   key={svc.id}
-                  type="button"
-                  onClick={() => openApp(svc)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-[var(--radius-sm)] border px-2 text-left transition-colors ${
+                  className={`group flex h-9 w-full items-center gap-1 rounded-[var(--radius-sm)] border pr-1 pl-2 transition-colors ${
                     isActive
                       ? 'kw-nav-item-active font-semibold text-[var(--color-text-primary)]'
                       : 'border-transparent font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]'
                   }`}
                 >
-                  <ServiceAvatar svc={svc} size="xs" />
-                  <span className="min-w-0 flex-1 truncate kw-text-meta">{svc.name}</span>
-                  <span
-                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                      isUp ? 'bg-emerald-600' : isDown ? 'bg-red-600' : 'bg-slate-400'
-                    }`}
-                  />
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => openApp(svc)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+                  >
+                    <ServiceAvatar svc={svc} size="xs" />
+                    <span className="min-w-0 flex-1 truncate kw-text-meta">{svc.name}</span>
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                        isUp ? 'bg-emerald-600' : isDown ? 'bg-red-600' : 'bg-slate-400'
+                      }`}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => closeSession(svc.id)}
+                    title={`关闭「${svc.name}」工作台会话`}
+                    aria-label={`关闭 ${svc.name} 会话`}
+                    className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--color-text-muted)] opacity-60 transition-opacity hover:bg-[var(--color-bg-surface)] hover:text-[var(--color-text-primary)] hover:opacity-100 focus-visible:opacity-100 group-hover:opacity-100"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
               );
             })}
           </div>

@@ -118,7 +118,7 @@ export function SwipeActionRow({
       axis: 'x',
       filterTaps: true,
       threshold: 16,
-      pointer: { touch: true }
+      pointer: { touch: true, capture: false }
     }
   );
 
@@ -288,6 +288,7 @@ export function SpringSegmented<T extends string>({
   value,
   onChange,
   className = '',
+  buttonClassName = '',
   ariaLabel
 }: {
   options: SegmentOption<T>[];
@@ -295,6 +296,7 @@ export function SpringSegmented<T extends string>({
   onChange: (val: T) => void;
   layoutId?: string;
   className?: string;
+  buttonClassName?: string;
   ariaLabel?: string;
 }) {
   return (
@@ -318,7 +320,7 @@ export function SpringSegmented<T extends string>({
                 onChange(opt.value);
               }
             }}
-            className="kw-seg-btn"
+            className={`kw-seg-btn ${buttonClassName}`}
           >
             {opt.label}
           </button>
@@ -377,7 +379,7 @@ export function NativePushLayer({
       target: layerRef,
       axis: 'x',
       filterTaps: true,
-      pointer: { touch: true }
+      pointer: { touch: true, capture: false }
     }
   );
 

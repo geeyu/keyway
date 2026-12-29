@@ -30,21 +30,21 @@ export function ShareCreatedResult({
   return (
     <div className="space-y-4">
       <div className="space-y-3 rounded-[var(--radius-md)] border border-emerald-600/25 bg-[var(--color-accent-ok-soft)] p-4">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 kw-text-meta font-semibold text-[var(--color-accent-ok)]">
+        <div className="flex items-center justify-between gap-3">
+          <span className="inline-flex min-w-0 items-center gap-1.5 kw-text-meta font-semibold text-[var(--color-accent-ok)]">
             <Check className="h-4 w-4 shrink-0" />
-            <span>
+            <span className="truncate">
               {result.network === 'lan'
-                ? '仅内网链接已就绪并复制到剪贴板'
-                : '分享链接已就绪并复制到剪贴板'}
+                ? '仅内网链接已就绪并自动复制'
+                : '分享链接已就绪并自动复制'}
             </span>
           </span>
           <button
             type="button"
             onClick={onToggleQR}
-            className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--color-bg-surface)] px-2.5 text-xs font-medium text-[var(--color-text-primary)] shadow-[var(--shadow-sm)]"
+            className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-[var(--color-bg-surface)] px-3 text-xs font-medium text-[var(--color-text-primary)] shadow-[var(--shadow-sm)] md:h-7"
           >
-            <QrCode className="h-3.5 w-3.5" />
+            <QrCode className="h-3.5 w-3.5 shrink-0" />
             <span>{showQR ? '收起二维码' : '展开二维码'}</span>
           </button>
         </div>

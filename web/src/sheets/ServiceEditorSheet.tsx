@@ -62,6 +62,8 @@ export function ServiceEditorSheet() {
   const [errMsg, setErrMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const probeSeqRef = useRef(0);
+  const targetInputRef = useRef<HTMLInputElement | null>(null);
+  const staticInputRef = useRef<HTMLInputElement | null>(null);
 
   const parsed = useMemo(() => parseServiceTarget(targetInput), [targetInput]);
   const effectiveBackendPath = backendPath.trim() || parsed.backendPath;
@@ -223,6 +225,7 @@ export function ServiceEditorSheet() {
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (saving) return;
     setErrMsg('');
     if (!targetValid) {
       setErrMsg(
@@ -230,6 +233,9 @@ export function ServiceEditorSheet() {
           ? '请输入有效的服务器绝对路径，例如 /var/www/site 或 /home/user/report.html'
           : '请输入有效端口或地址，例如 8080 或 100.64.0.12:3000'
       );
+      const targetEl = isStaticMode ? staticInputRef.current : targetInputRef.current;
+      targetEl?.focus({ preventScroll: false });
+      targetEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     const finalName = name.trim() || (isStaticMode ? '静态站点' : `服务 ${parsed.port}`);
@@ -309,49 +315,41 @@ export function ServiceEditorSheet() {
       title={editing ? `编辑「${editorState.service?.name}」` : '添加应用'}
       maxWidthClass="max-w-[var(--kw-modal-w-md)]"
       footer={
-        <div className="space-y-2">
-          {!targetValid && !editing && (
-            <p className="text-center text-xs text-[var(--color-text-secondary)]">
-              {isStaticMode
-                ? '请填写服务器本地目录或文件绝对路径后即可上线'
-                : '请填写有效端口或内网服务地址后即可上线'}
-            </p>
-          )}
-          <div className="flex items-center gap-2">
-            {editing && (
-              <button
-                type="button"
-                onClick={() => void handleDelete()}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-red-500/25 bg-red-500/8 text-[var(--t-danger)] transition-colors hover:bg-red-500/15"
-                aria-label="删除服务"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            )}
+        <div className="flex items-center gap-2">
+          {editing && (
             <button
               type="button"
-              disabled={saving || !targetValid}
-              onClick={() => void handleSubmit()}
-              className="kw-btn-primary h-11 flex-1 rounded-full text-sm"
+              onClick={() => void handleDelete()}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-red-500/25 bg-red-500/8 text-[var(--t-danger)] transition-colors hover:bg-red-500/15"
+              aria-label="删除服务"
             >
-              {saving ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>处理中…</span>
-                </>
-              ) : editing ? (
-                '保存修改'
-              ) : (
-                '添加并上线'
-              )}
+              <Trash2 className="h-4 w-4" />
             </button>
-          </div>
+          )}
+          <button
+            type="submit"
+            form="kw-service-editor-form"
+            disabled={saving}
+            className="kw-btn-primary h-11 flex-1 rounded-full text-sm"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>处理中…</span>
+              </>
+            ) : editing ? (
+              '保存修改'
+            ) : (
+              '添加并上线'
+            )}
+          </button>
         </div>
       }
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form id="kw-service-editor-form" noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
         {errMsg && (
           <div
+            id="kw-svc-form-error"
             role="alert"
             className="rounded-[var(--radius-lg)] border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 kw-text-meta text-red-600 dark:text-red-400"
           >
@@ -447,15 +445,21 @@ export function ServiceEditorSheet() {
                 <span className="text-xs text-[var(--kw-text-3)]">零额外进程，Go 原生只读托管</span>
               </div>
               <input
+                ref={staticInputRef}
                 id="kw-svc-static"
                 type="text"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
+                aria-invalid={Boolean(errMsg && !staticPathValid)}
+                aria-describedby={errMsg ? 'kw-svc-form-error' : undefined}
                 value={staticPath}
-                onChange={(e) => setStaticPath(e.target.value)}
+                onChange={(e) => {
+                  setStaticPath(e.target.value);
+                  if (errMsg) setErrMsg('');
+                }}
                 placeholder="/var/www/docs 或 /home/user/reports/index.html"
-                className="kw-input font-mono"
+                className={`kw-input font-mono ${errMsg && !staticPathValid ? 'border-[var(--color-accent-danger)]' : ''}`}
               />
             </div>
           ) : (
@@ -504,16 +508,22 @@ export function ServiceEditorSheet() {
               </div>
 
               <input
+                ref={targetInputRef}
                 id="kw-svc-target"
                 type="text"
                 inputMode="url"
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
+                aria-invalid={Boolean(errMsg && !parsed.valid)}
+                aria-describedby={errMsg ? 'kw-svc-form-error' : undefined}
                 value={targetInput}
-                onChange={(e) => setTargetInput(e.target.value)}
+                onChange={(e) => {
+                  setTargetInput(e.target.value);
+                  if (errMsg) setErrMsg('');
+                }}
                 placeholder="端口 8080，或 IP:端口 / URL"
-                className="kw-input font-mono"
+                className={`kw-input font-mono ${errMsg && !parsed.valid ? 'border-[var(--color-accent-danger)]' : ''}`}
               />
 
               {parsed.valid && (

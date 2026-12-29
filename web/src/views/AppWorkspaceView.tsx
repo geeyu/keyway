@@ -15,6 +15,7 @@ import {
   Share2
 } from 'lucide-react';
 import { serviceAccessMode, serviceProxyURL } from '../lib/api';
+import { pushEscapeHandler } from '../lib/escapeStack';
 import { triggerHaptic } from '../lib/haptics';
 import { useGatewayData, useNavigation, useOverlayActions, useTelemetry } from '../lib/store';
 import type { Service, SharePageContext } from '../lib/types';
@@ -86,12 +87,13 @@ function NativeModuleHost({
 export function AppWorkspaceView() {
   const { activeServiceId, openServiceIds, closeApp, openApp, workspaceFocused, setWorkspaceFocused } =
     useNavigation();
-  const { services, setWorkspacePage } = useGatewayData();
+  const { services, workspacePages, setWorkspacePage } = useGatewayData();
   const { health } = useTelemetry();
   const { setActionSvc, openShare, setCmdOpen } = useOverlayActions();
 
   const iframeRefs = useRef<Record<string, HTMLIFrameElement | null>>({});
   const switcherRef = useRef<HTMLDivElement | null>(null);
+  const switcherBtnRef = useRef<HTMLButtonElement | null>(null);
   const [loadedMap, setLoadedMap] = useState<Record<string, boolean>>({});
   const [reloadKeys, setReloadKeys] = useState<Record<string, number>>({});
   const [backSignals, setBackSignals] = useState<Record<string, number>>({});
@@ -120,9 +122,9 @@ export function AppWorkspaceView() {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   useDrag(
     ({ movement: [mx], velocity: [vx], xy: [cx], initial: [ix], active, first, last, cancel }) => {
-      // If child module has an active level-2 view, let child's NativePushLayer handle edge swipe
+      // If desktop viewport or child module has an active level-2 view, do not intercept swipe-back
       if (first) {
-        if (ix > 28 || activeNav?.canBack) {
+        if (window.innerWidth >= 1024 || ix > 28 || activeNav?.canBack) {
           edgeDragRef.current = false;
           cancel();
           return;
@@ -155,7 +157,7 @@ export function AppWorkspaceView() {
       axis: 'x',
       filterTaps: true,
       threshold: 10,
-      pointer: { touch: true }
+      pointer: { touch: true, capture: false }
     }
   );
 
@@ -173,16 +175,53 @@ export function AppWorkspaceView() {
     setSwitcherOpen(false);
   }, [activeServiceId]);
 
+  // Evict stale per-session state when a keep-alive workspace session is closed
+  useEffect(() => {
+    const alive = new Set(openServiceIds);
+    const prune = <T,>(prev: Record<string, T>): Record<string, T> => {
+      let changed = false;
+      const next: Record<string, T> = {};
+      for (const k of Object.keys(prev)) {
+        if (alive.has(k)) next[k] = prev[k];
+        else changed = true;
+      }
+      return changed ? next : prev;
+    };
+    setLoadedMap(prune);
+    setChildNav(prune);
+    setReloadKeys(prune);
+    setBackSignals(prune);
+  }, [openServiceIds]);
+
   useEffect(() => {
     if (!switcherOpen) return;
-    const onOutside = (e: MouseEvent) => {
+    const onOutside = (e: PointerEvent) => {
       if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
         setSwitcherOpen(false);
       }
     };
-    document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
+    const onBlur = () => {
+      if (document.activeElement?.tagName === 'IFRAME') {
+        setSwitcherOpen(false);
+      }
+    };
+    const popEscape = pushEscapeHandler(() => {
+      setSwitcherOpen(false);
+      switcherBtnRef.current?.focus({ preventScroll: true });
+    });
+    document.addEventListener('pointerdown', onOutside);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      popEscape();
+      document.removeEventListener('pointerdown', onOutside);
+      window.removeEventListener('blur', onBlur);
+    };
   }, [switcherOpen]);
+
+  useEffect(() => {
+    if (!activeServiceId || !workspaceFocused) return;
+    return pushEscapeHandler(() => setWorkspaceFocused(false));
+  }, [activeServiceId, workspaceFocused, setWorkspaceFocused]);
 
   // Keep postMessage bridge intact for iframe-based external apps (uses childNavRef so listener never churns)
   useEffect(() => {
@@ -308,16 +347,31 @@ export function AppWorkspaceView() {
 
   const resolveShareContext = (svc: Service): SharePageContext | null => {
     const curNav = childNav[svc.id];
-    const targetPath = curNav?.currentPath || extractIframeSubpath(iframeRefs.current[svc.id], svc);
+    const trackedPage = workspacePages[svc.id];
+    const liveIframePath = !curNav?.currentPath ? extractIframeSubpath(iframeRefs.current[svc.id], svc) : '';
+    const targetPath = curNav?.currentPath || liveIframePath || trackedPage?.targetPath || '';
     if (!targetPath) return null;
-    return { targetPath, pageTitle: curNav?.subTitle || curNav?.title };
+    let liveTitle: string | undefined;
+    if (liveIframePath) {
+      try {
+        liveTitle = iframeRefs.current[svc.id]?.contentDocument?.title || undefined;
+      } catch {
+        // ignore cross-origin
+      }
+    }
+    return {
+      targetPath,
+      pageTitle: curNav?.subTitle || curNav?.title || liveTitle || trackedPage?.pageTitle
+    };
   };
 
   if (openServices.length === 0) return null;
 
   const nav = activeSvc ? childNav[activeSvc.id] : undefined;
+  const framePage = activeSvc ? workspacePages[activeSvc.id] : undefined;
   const activeAdapter = findNativeAdapter(activeSvc);
-  const activeSubpath = activeSvc ? nav?.currentPath || '' : '';
+  const activeSubpath = activeSvc ? nav?.currentPath || framePage?.targetPath || '' : '';
+  const activeSubTitle = nav?.subTitle || framePage?.pageTitle || '';
   const activeCanShare = Boolean(activeSvc);
   const externalHref = activeSvc
     ? activeSubpath
@@ -328,6 +382,7 @@ export function AppWorkspaceView() {
   const isUp = activeHealth?.status === 'up';
   const isDown = activeHealth?.status === 'down';
   const hasMultiple = services.length > 1;
+  const canSwitchInHeader = hasMultiple && !nav?.canBack;
 
   return (
     <motion.div
@@ -392,53 +447,70 @@ export function AppWorkspaceView() {
 
                 {/* Service Identity & App Switcher */}
                 <div ref={switcherRef} className="relative min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (hasMultiple && !nav?.canBack && window.innerWidth < 1024) {
+                  {canSwitchInHeader ? (
+                    <button
+                      ref={switcherBtnRef}
+                      type="button"
+                      onClick={() => {
                         triggerHaptic('selection');
                         setSwitcherOpen((v) => !v);
-                      }
-                    }}
-                    className="flex w-full min-w-0 items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1 text-left transition-colors lg:cursor-default lg:px-1"
-                    aria-expanded={switcherOpen}
-                    aria-label="切换工作台应用"
-                  >
-                    {!nav?.canBack && <ServiceAvatar svc={activeSvc} size="xs" />}
-                    <span className="min-w-0 truncate text-sm font-semibold tracking-tight text-[var(--t-text-primary)]">
-                      {nav?.canBack && nav?.subTitle ? nav.subTitle : activeSvc.name}
-                    </span>
-                    {!nav?.canBack && (
+                      }}
+                      className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1 text-left transition-colors hover:bg-[var(--color-bg-subtle)]"
+                      aria-expanded={switcherOpen}
+                      aria-label="切换工作台应用"
+                    >
+                      <ServiceAvatar svc={activeSvc} size="xs" />
+                      <span className="min-w-0 max-w-44 truncate text-sm font-semibold tracking-tight text-[var(--t-text-primary)] sm:max-w-64">
+                        {activeSvc.name}
+                      </span>
                       <span
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                           isUp ? 'bg-emerald-500' : isDown ? 'bg-red-500' : 'bg-slate-400'
                         }`}
                       />
-                    )}
-                    {!nav?.canBack && (
-                      <AccessModeBadge
-                        mode={serviceAccessMode(activeSvc)}
-                        size="xs"
-                        className="hidden sm:inline-flex"
-                      />
-                    )}
-                    {hasMultiple && !nav?.canBack && (
+                      <span className="hidden shrink-0 sm:inline-flex">
+                        <AccessModeBadge mode={serviceAccessMode(activeSvc)} size="xs" />
+                      </span>
                       <ChevronDown
-                        className={`h-3.5 w-3.5 shrink-0 text-[var(--t-text-muted)] transition-transform lg:hidden ${
+                        className={`h-3.5 w-3.5 shrink-0 text-[var(--t-text-muted)] transition-transform ${
                           switcherOpen ? 'rotate-180' : ''
                         }`}
                       />
-                    )}
-                    {nav?.subTitle && !nav?.canBack && (
-                      <span className="hidden truncate kw-text-meta text-[var(--t-text-muted)] lg:inline">
-                        / {nav.subTitle}
+                      {activeSubTitle && (
+                        <span className="hidden min-w-0 flex-1 truncate kw-text-meta text-[var(--t-text-muted)] lg:inline">
+                          / {activeSubTitle}
+                        </span>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="flex w-full min-w-0 items-center gap-2 px-1.5 py-1">
+                      {!nav?.canBack && <ServiceAvatar svc={activeSvc} size="xs" />}
+                      <span className="min-w-0 max-w-52 truncate text-sm font-semibold tracking-tight text-[var(--t-text-primary)] sm:max-w-72">
+                        {nav?.canBack && activeSubTitle ? activeSubTitle : activeSvc.name}
                       </span>
-                    )}
-                  </button>
+                      {!nav?.canBack && (
+                        <span
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            isUp ? 'bg-emerald-500' : isDown ? 'bg-red-500' : 'bg-slate-400'
+                          }`}
+                        />
+                      )}
+                      {!nav?.canBack && (
+                        <span className="hidden shrink-0 sm:inline-flex">
+                          <AccessModeBadge mode={serviceAccessMode(activeSvc)} size="xs" />
+                        </span>
+                      )}
+                      {activeSubTitle && !nav?.canBack && (
+                        <span className="hidden min-w-0 flex-1 truncate kw-text-meta text-[var(--t-text-muted)] lg:inline">
+                          / {activeSubTitle}
+                        </span>
+                      )}
+                    </div>
+                  )}
 
-                  {/* Mobile App Switcher Popover */}
+                  {/* App Switcher Popover (Mobile + Desktop Quick Switch) */}
                   {switcherOpen && (
-                    <div className="kw-overlay absolute top-full left-0 z-50 mt-1.5 w-64 overflow-hidden rounded-[var(--radius-md)] p-1 lg:hidden">
+                    <div className="kw-popover kw-scroll-clean absolute top-full left-0 z-50 mt-1.5 max-h-80 w-64 overflow-y-auto rounded-[var(--radius-md)] p-1">
                       <div className="px-2.5 py-1.5 text-xs font-medium text-[var(--t-text-muted)]">
                         切换应用
                       </div>
@@ -454,10 +526,10 @@ export function AppWorkspaceView() {
                               setSwitcherOpen(false);
                               openApp(svc);
                             }}
-                            className={`flex w-full items-center gap-2 rounded-[var(--radius-sm)] px-2 py-2 text-left text-sm font-medium transition-colors ${
+                            className={`flex w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2 py-2 text-left text-sm font-medium transition-colors ${
                               active
                                 ? 'bg-[var(--t-bg-subtle)] text-[var(--t-text-primary)]'
-                                : 'text-[var(--t-text-secondary)] active:bg-[var(--t-bg-subtle)]'
+                                : 'text-[var(--t-text-secondary)] hover:bg-[var(--color-bg-canvas)] active:bg-[var(--t-bg-subtle)]'
                             }`}
                           >
                             <ServiceAvatar svc={svc} size="xs" />
@@ -497,8 +569,8 @@ export function AppWorkspaceView() {
                     aria-label={activeSubpath ? '对外分享当前页面' : '对外分享当前应用'}
                     className={
                       activeSubpath
-                        ? 'kw-btn-sec h-8 px-2.5 kw-text-meta'
-                        : 'kw-btn-ghost h-8 w-8'
+                        ? 'kw-btn-sec h-8 rounded-full px-3.5 kw-text-meta'
+                        : 'kw-btn-ghost h-8 w-8 rounded-full'
                     }
                   >
                     <Share2 className="h-4 w-4" strokeWidth={1.9} />
@@ -521,8 +593,8 @@ export function AppWorkspaceView() {
                 <button
                   type="button"
                   onClick={() => setWorkspaceFocused(!workspaceFocused)}
-                  title={workspaceFocused ? '显示左侧应用栏' : '专注全屏模式'}
-                  aria-label={workspaceFocused ? '显示左侧应用栏' : '专注全屏模式'}
+                  title={workspaceFocused ? '退出专注模式 (Esc)' : '专注全屏模式'}
+                  aria-label={workspaceFocused ? '退出专注模式' : '专注全屏模式'}
                   className="kw-btn-ghost hidden h-8 w-8 lg:inline-flex"
                 >
                   {workspaceFocused ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -557,7 +629,11 @@ export function AppWorkspaceView() {
       )}
 
           {/* Keep-Alive Native + Iframe Host */}
-          <div className="relative min-h-0 flex-1 isolate bg-[var(--t-bg-canvas)]">
+          <div
+            className={`relative min-h-0 flex-1 isolate bg-[var(--t-bg-canvas)] ${
+              isEdgeDragging ? 'pointer-events-none' : ''
+            }`}
+          >
             {openServices.map((svc) => {
               const isCurrent = svc.id === activeServiceId;
               const adapter = findNativeAdapter(svc);

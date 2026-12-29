@@ -102,7 +102,7 @@
 
   /* Component dimensions & spacing helpers */
   --kw-vh: 100dvh;
-  --kw-safe-main-pb: calc(var(--size-tabbar) + var(--space-8) + env(safe-area-inset-bottom, 0px));
+  --kw-safe-main-pb: var(--space-6);
   --kw-safe-dock-pb: calc(var(--space-12) + var(--space-8) + env(safe-area-inset-bottom, 0px));
   --kw-safe-top-bar: calc(env(safe-area-inset-top, 0px) + var(--space-1-5));
   --kw-toast-top: calc(env(safe-area-inset-top, 0px) + var(--space-3));
