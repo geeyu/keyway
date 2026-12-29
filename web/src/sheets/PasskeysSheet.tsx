@@ -103,13 +103,13 @@ export function PasskeysSheet({ open, onOpenChange }: { open: boolean; onOpenCha
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--t-border-subtle)] bg-white text-[var(--color-text-primary)]">
             <Fingerprint className="h-5 w-5" strokeWidth={1.75} />
           </span>
-          <p className="text-[var(--font-size-meta)] leading-relaxed text-[var(--t-text-secondary)]">
+          <p className="kw-text-meta leading-relaxed text-[var(--t-text-secondary)]">
             绑定本机硬件安全密钥后，在登录页直接刷面容或指纹即可进入控制台。
           </p>
         </div>
 
         {unsupported ? (
-          <div className="rounded-[var(--radius-lg)] border border-red-500/25 bg-red-500/10 p-3.5 text-[var(--font-size-meta)] leading-relaxed text-red-600 dark:text-red-400">
+          <div className="rounded-[var(--radius-lg)] border border-red-500/25 bg-red-500/10 p-3.5 kw-text-meta leading-relaxed text-red-600 dark:text-red-400">
             {rawIP
               ? `WebAuthn 仅支持域名或 localhost，当前正在通过纯 IP（${window.location.hostname}）访问。`
               : '当前浏览器不支持 WebAuthn Passkey（请使用 HTTPS 公网域名）。'}
@@ -132,7 +132,7 @@ export function PasskeysSheet({ open, onOpenChange }: { open: boolean; onOpenCha
               type="button"
               disabled={enrolling}
               onClick={() => void handleEnroll()}
-              className="kw-btn-primary h-10 shrink-0 px-4 text-[var(--font-size-meta)] md:h-[var(--size-control-md)]"
+              className="kw-btn-primary h-10 shrink-0 px-4 kw-text-meta md:h-[var(--size-control-md)]"
             >
               <Plus className="h-4 w-4" />
               <span>{enrolling ? '验证中…' : '绑定'}</span>
@@ -142,9 +142,9 @@ export function PasskeysSheet({ open, onOpenChange }: { open: boolean; onOpenCha
 
         <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-surface)]">
           {loading ? (
-            <div className="p-5 text-center text-[var(--font-size-meta)] text-[var(--t-text-muted)]">正在加载…</div>
+            <div className="p-5 text-center kw-text-meta text-[var(--t-text-muted)]">正在加载…</div>
           ) : items.length === 0 ? (
-            <div className="p-5 text-center text-[var(--font-size-meta)] text-[var(--t-text-muted)]">尚未绑定任何 Passkey 设备</div>
+            <div className="p-5 text-center kw-text-meta text-[var(--t-text-muted)]">尚未绑定任何 Passkey 设备</div>
           ) : (
             items.map((pk) => (
               <div

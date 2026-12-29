@@ -62,7 +62,14 @@ export function ServiceDetailSheet() {
       }}
       lead={svc ? <ServiceAvatar svc={svc} size="sm" /> : undefined}
       title={svc?.name || ''}
-      subtitle={svc ? svc.description || `${svc.scheme || 'http'}://${svc.host}:${svc.port}` : ''}
+      subtitle={
+        svc
+          ? svc.description ||
+            (svc.scheme === 'static'
+              ? `static://${svc.backend_path || '/'}`
+              : `${svc.scheme || 'http'}://${svc.host}:${svc.port}`)
+          : ''
+      }
       footer={
         svc && (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -70,31 +77,29 @@ export function ServiceDetailSheet() {
             <button
               type="button"
               onClick={() => void copyText(preferredURL, mode === 'lan_only' && lan ? '已复制内网链接' : '已复制公网链接')}
-              className="kw-btn-sec h-9 px-3 text-[var(--font-size-meta)]"
+              className="kw-btn-sec h-9 px-3 kw-text-meta"
             >
               <Copy className="h-3.5 w-3.5" />
               <span>复制</span>
             </button>
-            {mode !== 'lan_only' && (
-              <button
-                type="button"
-                onClick={() => {
-                  close();
-                  setTimeout(() => setShareSvc(svc), 240);
-                }}
-                className="kw-btn-sec h-9 px-3 text-[var(--font-size-meta)]"
-              >
-                <Share2 className="h-3.5 w-3.5" />
-                <span>分享</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                close();
+                setTimeout(() => setShareSvc(svc), 240);
+              }}
+              className="kw-btn-sec h-9 px-3 kw-text-meta"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>{mode === 'lan_only' ? '内网分享' : '分享'}</span>
+            </button>
             <button
               type="button"
               onClick={() => {
                 close();
                 setTimeout(() => openEditor(svc), 240);
               }}
-              className="kw-btn-sec h-9 px-3 text-[var(--font-size-meta)]"
+              className="kw-btn-sec h-9 px-3 kw-text-meta"
             >
               <Pencil className="h-3.5 w-3.5" />
               <span>编辑</span>
@@ -103,7 +108,7 @@ export function ServiceDetailSheet() {
           <div className="flex items-center gap-1.5">
             <a
               href={appPath}
-              className="kw-btn-primary h-9 px-3.5 text-[var(--font-size-meta)]"
+              className="kw-btn-primary h-9 px-3.5 kw-text-meta"
             >
               <Smartphone className="h-3.5 w-3.5" />
               <span>App 壳打开</span>
@@ -150,7 +155,7 @@ export function ServiceDetailSheet() {
           k="公网入口"
           v={
             mode === 'lan_only' ? (
-              <span className="text-[var(--font-size-meta)] text-[var(--kw-text-3)]">已禁止通过公网域名访问</span>
+              <span className="kw-text-meta text-[var(--kw-text-3)]">已禁止通过公网域名访问</span>
             ) : (
               <span className="break-all font-mono text-xs">{pub + proxyPath}</span>
             )
@@ -161,8 +166,9 @@ export function ServiceDetailSheet() {
           k="后端目标"
           v={
             <span className="break-all font-mono text-xs">
-              {svc.scheme || 'http'}://{svc.host}:{svc.port}
-              {svc.backend_path || ''}
+              {svc.scheme === 'static'
+                ? `static://${svc.backend_path || '/'}`
+                : `${svc.scheme || 'http'}://${svc.host}:${svc.port}${svc.backend_path || ''}`}
             </span>
           }
         />
@@ -185,8 +191,8 @@ export function ServiceDetailSheet() {
 function DetailRow({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4 border-b border-[var(--kw-hairline)] px-4 py-3 last:border-b-0">
-      <span className="shrink-0 text-[var(--font-size-meta)] text-[var(--kw-text-2)]">{k}</span>
-      <span className="min-w-0 text-right text-[var(--font-size-meta)] text-[var(--kw-text)]">{v}</span>
+      <span className="shrink-0 kw-text-meta text-[var(--kw-text-2)]">{k}</span>
+      <span className="min-w-0 text-right kw-text-meta text-[var(--kw-text)]">{v}</span>
     </div>
   );
 }

@@ -23,7 +23,7 @@ export function TopBar({ onOpenPush }: { onOpenPush: () => void }) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const isInlineFilterTab = tab === 'apps' || tab === 'logs';
+  const isInlineFilterTab = tab === 'apps' || tab === 'shares' || tab === 'logs';
   const trimmed = searchQuery.trim().toLowerCase();
 
   const quickMatches = useMemo(() => {
@@ -54,9 +54,11 @@ export function TopBar({ onOpenPush }: { onOpenPush: () => void }) {
   const placeholder =
     tab === 'logs'
       ? '搜索日志 IP、目标或详情…'
-      : tab === 'apps'
-        ? '搜索应用、路径 /p/ 或端口…'
-        : '搜索应用直达…';
+      : tab === 'shares'
+        ? '搜索分享备注、短名 /s/ 或目标地址…'
+        : tab === 'apps'
+          ? '搜索应用、路径 /p/ 或端口…'
+          : '搜索应用直达…';
 
   return (
     <header className="kw-glass-topbar sticky top-0 z-20 hidden px-8 lg:block">
@@ -147,7 +149,7 @@ export function TopBar({ onOpenPush }: { onOpenPush: () => void }) {
                   ))}
                 </>
               ) : (
-                <div className="px-3 py-4 text-center text-[var(--font-size-meta)] text-[var(--color-text-muted)]">
+                <div className="px-3 py-4 text-center kw-text-meta text-[var(--color-text-muted)]">
                   没有匹配「{searchQuery.trim()}」的应用
                 </div>
               )}

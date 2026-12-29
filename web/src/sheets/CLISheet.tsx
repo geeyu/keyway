@@ -4,20 +4,20 @@ import { copyText } from '../lib/api';
 
 const BLOCKS = [
   {
+    label: '对外分享任意内网链接 / 本地文件 / 服务子路径（/s/<key>/ 独立代理）',
+    cmd: 'keyway share http://127.0.0.1:8899/report/ --ttl 7d --passcode auto\nkeyway share ./dist/ --slug demo-preview --permanent\nkeyway share docs/guide/ --lan --readonly\nkeyway share ls && keyway share clean'
+  },
+  {
     label: '向手机发送原生系统推送通知（替代 Bark）',
-    cmd: 'keyway remote notify --title "构建完成" --body "点击直达服务" --url "/"\ncurl -X POST https://gateway.example.com/_/api/push/notify \\\n  -H "Authorization: Bearer <ACCESS_TOKEN>" \\\n  -d \'{"title":"任务完成","body":"全部测试通过","url":"/"}\''
+    cmd: 'keyway remote notify --title "构建完成" --body "点击直达服务" --url "/_/"\ncurl -X POST https://gateway.example.com/_/api/push/notify \\\n  -H "Authorization: Bearer <ACCESS_TOKEN>" \\\n  -d \'{"title":"任务完成","body":"全部测试通过","url":"/_/"}\''
   },
   {
     label: 'Mac 本机服务一键共享到公网（私有 ngrok）',
     cmd: 'keyway expose 5173 --path /demo --access public\nkeyway expose 3000 --path /preview --share 1h'
   },
   {
-    label: '远程管理网关服务与监听端口',
-    cmd: 'keyway remote ls\nkeyway remote ports\nkeyway remote add --name "Dev" --port 8080 --access lan'
-  },
-  {
-    label: '宿主机直接注册服务 / 签发临时分享',
-    cmd: 'keyway service add --name "My App" --port 8080 --path /myapp --access lan\nkeyway share create --service my-app --ttl 1h --max-uses 5'
+    label: '宿主机直接注册反代或本地静态托管服务',
+    cmd: 'keyway service add --name "My App" --port 8080 --path /myapp --access lan\nkeyway service add --name "Docs" --static /var/www/docs --path /docs --access public'
   },
   {
     label: '应急重置密码或两步验证',

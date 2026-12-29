@@ -133,16 +133,17 @@ type AppShellPageData struct {
 
 // ConsoleBootData is serialized into window.__KEYWAY_BOOT__ on /.
 type ConsoleBootData struct {
-	SiteTitle  string                        `json:"site_title"`
-	Username   string                        `json:"username"`
-	Version    string                        `json:"version"`
-	Port       int                           `json:"port"`
-	AssetBase  string                        `json:"asset_base"`
-	LANOrigins []string                      `json:"lan_origins,omitempty"`
-	Services   []domain.Service              `json:"services"`
-	Health     map[string]domain.HealthState `json:"health"`
-	Stats      stats.Snapshot                `json:"stats"`
-	Settings   domain.Settings               `json:"settings"`
+	SiteTitle    string                        `json:"site_title"`
+	Username     string                        `json:"username"`
+	Version      string                        `json:"version"`
+	Port         int                           `json:"port"`
+	AssetBase    string                        `json:"asset_base"`
+	LANOrigins   []string                      `json:"lan_origins,omitempty"`
+	Services     []domain.Service              `json:"services"`
+	ActiveShares int                           `json:"active_shares"`
+	Health       map[string]domain.HealthState `json:"health"`
+	Stats        stats.Snapshot                `json:"stats"`
+	Settings     domain.Settings               `json:"settings"`
 }
 
 type prebuiltAsset struct {

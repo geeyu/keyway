@@ -73,6 +73,7 @@ export interface ConsoleBootData {
   asset_base: string;
   lan_origins?: string[];
   services: Service[];
+  active_shares?: number;
   health: Record<string, HealthState>;
   stats: StatsSnapshot;
   settings: Settings;
@@ -127,6 +128,17 @@ export interface SharePageContext {
   pageTitle?: string;
 }
 
+export interface ShareCreatorPreset {
+  targetType?: ShareTargetType;
+  service?: Service | null;
+  context?: SharePageContext | null;
+  targetURL?: string;
+  name?: string;
+  slug?: string;
+  network?: ShareNetwork;
+  capability?: ShareCapability;
+}
+
 export interface UserSession {
   id: string;
   device_label: string;
@@ -174,7 +186,7 @@ export interface DBStats {
   push_subscriptions?: number;
 }
 
-export type TabKey = 'apps' | 'pulse' | 'logs' | 'me';
+export type TabKey = 'apps' | 'shares' | 'pulse' | 'logs' | 'me';
 export type ThemePref = 'system' | 'light' | 'dark';
 export type MoodKey = 'mist' | 'glacier' | 'sunset' | 'obsidian';
 

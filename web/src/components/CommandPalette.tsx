@@ -8,6 +8,7 @@ import {
   RefreshCw,
   ScrollText,
   Search,
+  Share2,
   Shield,
   Smartphone,
   UserRound,
@@ -36,6 +37,7 @@ export function CommandPalette() {
     setTab,
     openApp,
     openEditor,
+    openNewShare,
     probeHealth,
     setInstallOpen
   } = useKeyway();
@@ -93,7 +95,7 @@ export function CommandPalette() {
               </div>
 
               <Command.List className="flex-1 overflow-y-auto overscroll-contain p-1.5">
-                <Command.Empty className="py-10 text-center text-[var(--font-size-meta)] text-[var(--color-text-muted)]">
+                <Command.Empty className="py-10 text-center kw-text-meta text-[var(--color-text-muted)]">
                   没有匹配的服务或命令
                 </Command.Empty>
 
@@ -141,6 +143,18 @@ export function CommandPalette() {
                     label="添加应用"
                     hint="接入内网或本机服务"
                     onSelect={() => runAndClose(() => openEditor(null))}
+                  />
+                  <CmdAction
+                    icon={<Share2 className="h-4 w-4" />}
+                    label="新建对外分享"
+                    hint="分享应用、任意内网链接或本地文件"
+                    onSelect={() => runAndClose(() => openNewShare())}
+                  />
+                  <CmdAction
+                    icon={<Share2 className="h-4 w-4" />}
+                    label="前往分享中心"
+                    hint="管理全部 /s/<key>/ 代理分享"
+                    onSelect={() => runAndClose(() => setTab('shares'))}
                   />
                   <CmdAction
                     icon={<RefreshCw className="h-4 w-4" />}

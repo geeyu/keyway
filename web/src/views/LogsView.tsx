@@ -283,7 +283,7 @@ export function LogsView() {
             <button
               type="button"
               onClick={resetFilters}
-              className="kw-btn-sec col-span-2 h-11 rounded-full px-3.5 text-[var(--font-size-meta)] sm:col-span-1 md:h-9"
+              className="kw-btn-sec col-span-2 h-11 rounded-full px-3.5 kw-text-meta sm:col-span-1 md:h-9"
             >
               <X className="h-3.5 w-3.5" />
               <span>重置</span>
@@ -323,7 +323,7 @@ export function LogsView() {
             <p className="text-sm font-semibold text-[var(--color-text-primary)]">
               {debouncedQ ? `没有匹配「${debouncedQ}」的日志记录` : '当前筛选条件下暂无事件记录'}
             </p>
-            <p className="mt-1 text-[var(--font-size-meta)] text-[var(--color-text-secondary)]">
+            <p className="mt-1 kw-text-meta text-[var(--color-text-secondary)]">
               {hasActiveFilters ? '可尝试放宽时间范围或清除筛选条件。' : '登录、配置变更与安全拒绝等记录会自动汇集于此。'}
             </p>
             {hasActiveFilters && (
@@ -512,8 +512,8 @@ function EventGlyph({ action, result }: { action: string; result: string }) {
 function DetailRow({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
   return (
     <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
-      <span className="text-[var(--font-size-meta)] text-[var(--color-text-muted)]">{k}</span>
-      <span className={`truncate text-[var(--font-size-meta)] text-[var(--color-text-primary)] ${mono ? 'font-mono' : ''}`}>
+      <span className="kw-text-meta text-[var(--color-text-muted)]">{k}</span>
+      <span className={`truncate kw-text-meta text-[var(--color-text-primary)] ${mono ? 'font-mono' : ''}`}>
         {v}
       </span>
     </div>

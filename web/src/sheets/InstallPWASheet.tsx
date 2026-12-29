@@ -87,6 +87,8 @@ export function InstallPWASheet() {
               <img
                 src={`/_/api/system/qr?url=${encodeURIComponent(activeUrl)}`}
                 alt="手机扫码打开"
+                width={160}
+                height={160}
                 onError={() => setQrFailed(true)}
                 className="h-40 w-40 rounded-[var(--radius-sm)] border border-[var(--t-border-subtle)] bg-white p-2 shadow-xs"
               />
@@ -132,7 +134,7 @@ export function InstallPWASheet() {
         )}
 
         {/* 3-Step Add to Home Screen Guide */}
-        <div className="space-y-2.5 rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-subtle)] p-4 text-[var(--font-size-meta)] text-[var(--t-text-primary)]">
+        <div className="space-y-2.5 rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-subtle)] p-4 kw-text-meta text-[var(--t-text-primary)]">
           <Step n={1} text="用 iPhone Safari 打开当前网址（或某个服务的 /_/app/<路径> 入口）" />
           <Step n={2} text="点击底部工具栏「分享 ⎋」按钮（Android 点右上角菜单），选择「添加到主屏幕」" />
           <Step n={3} text="点击右上角「添加」即可生成独立桌面图标，之后点开即为全屏客户端" />

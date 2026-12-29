@@ -51,7 +51,7 @@ const ReportsNativeView = lazy(() =>
 
 function NativeModuleFallback({ name }: { name: string }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2.5 bg-[var(--t-bg-canvas)] text-[var(--font-size-meta)] text-[var(--t-text-muted)]">
+    <div className="flex flex-1 flex-col items-center justify-center gap-2.5 bg-[var(--t-bg-canvas)] kw-text-meta text-[var(--t-text-muted)]">
       <Preloader className="h-5 w-5" />
       <span>正在打开 {name}…</span>
     </div>
@@ -338,7 +338,7 @@ export function AppWorkspaceView() {
       }
       if (data.type === 'keyway:share' && senderId) {
         const senderSvc = services.find((s) => s.id === senderId);
-        if (!senderSvc || serviceAccessMode(senderSvc) === 'lan_only') return;
+        if (!senderSvc) return;
         const explicitPath = typeof data.path === 'string' ? cleanShareSubpath(data.path, senderSvc) : '';
         const fallbackPath =
           explicitPath ||
@@ -427,7 +427,7 @@ export function AppWorkspaceView() {
   const nav = activeSvc ? childNav[activeSvc.id] : undefined;
   const activeNativeKind: NativeAppKind = activeSvc ? resolveNativeKind(activeSvc) : null;
   const activeSubpath = activeSvc ? nav?.currentPath || '' : '';
-  const activeCanShare = activeSvc ? serviceAccessMode(activeSvc) !== 'lan_only' : false;
+  const activeCanShare = Boolean(activeSvc);
   const externalHref = activeSvc
     ? activeSubpath
       ? `${serviceProxyURL(activeSvc).replace(/\/+$/, '')}${activeSubpath.startsWith('/') ? activeSubpath : `/${activeSubpath}`}`
@@ -462,7 +462,7 @@ export function AppWorkspaceView() {
                     <button
                       type="button"
                       onClick={handleChildBack}
-                      className="kw-btn-sec h-8 shrink-0 gap-0.5 rounded-[var(--radius-sm)] pr-2.5 pl-1.5 text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]"
+                      className="kw-btn-sec h-8 shrink-0 gap-0.5 rounded-[var(--radius-sm)] pr-2.5 pl-1.5 kw-text-meta font-medium text-[var(--t-text-primary)]"
                     >
                       <ChevronLeft className="h-4 w-4 text-[var(--t-text-secondary)]" strokeWidth={2.1} />
                       <span>{nav.backLabel || '返回'}</span>
@@ -475,7 +475,7 @@ export function AppWorkspaceView() {
                       }}
                       title="返回应用总览"
                       aria-label="返回应用总览"
-                      className="kw-btn-ghost hidden h-8 px-2 text-[var(--font-size-meta)] lg:inline-flex"
+                      className="kw-btn-ghost hidden h-8 px-2 kw-text-meta lg:inline-flex"
                     >
                       <LayoutGrid className="h-3.5 w-3.5" />
                       <span>应用</span>
@@ -490,7 +490,7 @@ export function AppWorkspaceView() {
                     }}
                     title="返回应用总览"
                     aria-label="返回应用总览"
-                    className="kw-btn-sec h-8 shrink-0 gap-0.5 rounded-[var(--radius-sm)] pr-2.5 pl-1.5 text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)] lg:kw-btn-ghost lg:border-transparent lg:bg-transparent lg:shadow-none"
+                    className="kw-btn-sec h-8 shrink-0 gap-0.5 rounded-[var(--radius-sm)] pr-2.5 pl-1.5 kw-text-meta font-medium text-[var(--t-text-primary)] lg:kw-btn-ghost lg:border-transparent lg:bg-transparent lg:shadow-none"
                   >
                     <ChevronLeft className="h-4 w-4 text-[var(--t-text-secondary)]" strokeWidth={2.1} />
                     <span>应用</span>
@@ -546,7 +546,7 @@ export function AppWorkspaceView() {
                       />
                     )}
                     {nav?.subTitle && !nav?.canBack && (
-                      <span className="hidden truncate text-[var(--font-size-meta)] text-[var(--t-text-muted)] lg:inline">
+                      <span className="hidden truncate kw-text-meta text-[var(--t-text-muted)] lg:inline">
                         / {nav.subTitle}
                       </span>
                     )}
@@ -617,11 +617,11 @@ export function AppWorkspaceView() {
                       triggerHaptic('light');
                       openShare(activeSvc, resolveShareContext(activeSvc));
                     }}
-                    title={activeSubpath ? '临时分享当前页面' : '临时分享当前应用'}
-                    aria-label={activeSubpath ? '临时分享当前页面' : '临时分享当前应用'}
+                    title={activeSubpath ? '对外分享当前页面' : '对外分享当前应用'}
+                    aria-label={activeSubpath ? '对外分享当前页面' : '对外分享当前应用'}
                     className={
                       activeSubpath
-                        ? 'kw-btn-sec h-8 px-2.5 text-[var(--font-size-meta)]'
+                        ? 'kw-btn-sec h-8 px-2.5 kw-text-meta'
                         : 'kw-btn-ghost h-8 w-8'
                     }
                   >

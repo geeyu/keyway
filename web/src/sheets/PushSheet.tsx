@@ -193,19 +193,19 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
                 {currentRecord ? '本机已订阅' : subs.length ? `其他 ${subs.length} 台设备已订阅` : '本机尚未开启'}
               </span>
             </div>
-            <p className="mt-1 text-[var(--font-size-meta)] leading-relaxed text-[var(--t-text-secondary)]">
+            <p className="mt-1 kw-text-meta leading-relaxed text-[var(--t-text-secondary)]">
               支持 iOS 16.4+ 桌面 PWA 原生横幅、未读红点与 CLI 推送。
             </p>
           </div>
         </div>
 
         {iosNeedsHome && (
-          <div className="rounded-[var(--radius-lg)] border border-amber-500/25 bg-amber-500/10 p-3.5 text-[var(--font-size-meta)] leading-relaxed text-amber-800 dark:text-amber-200">
+          <div className="rounded-[var(--radius-lg)] border border-amber-500/25 bg-amber-500/10 p-3.5 kw-text-meta leading-relaxed text-amber-800 dark:text-amber-200">
             <strong>iPhone 需先「添加到主屏幕」</strong>：点击 Safari 底部「分享 ⎋ → 添加到主屏幕」，从桌面图标打开后即可一键订阅原生通知。
           </div>
         )}
         {!iosNeedsHome && insecureCtx && (
-          <div className="rounded-[var(--radius-lg)] border border-amber-500/25 bg-amber-500/10 p-3.5 text-[var(--font-size-meta)] text-amber-800 dark:text-amber-200">
+          <div className="rounded-[var(--radius-lg)] border border-amber-500/25 bg-amber-500/10 p-3.5 kw-text-meta text-amber-800 dark:text-amber-200">
             当前为非安全 HTTP 连接，推送需在 HTTPS 公网域名下开启。
             {pubOrigin && (
               <a href={`${pubOrigin}/#me`} className="ml-2 font-semibold text-blue-600 underline dark:text-blue-400">
@@ -215,7 +215,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
           </div>
         )}
         {permDenied && (
-          <div className="rounded-[var(--radius-lg)] border border-red-500/25 bg-red-500/10 p-3.5 text-[var(--font-size-meta)] text-red-600 dark:text-red-400">
+          <div className="rounded-[var(--radius-lg)] border border-red-500/25 bg-red-500/10 p-3.5 kw-text-meta text-red-600 dark:text-red-400">
             通知权限已被浏览器拦截，请在系统「设置 → 通知」中允许后刷新。
           </div>
         )}
@@ -228,7 +228,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
                 type="button"
                 disabled={busy}
                 onClick={() => void handleTest()}
-                className="kw-btn-primary h-9 flex-1 px-4 text-[var(--font-size-meta)]"
+                className="kw-btn-primary h-9 flex-1 px-4 kw-text-meta"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>发送测试推送</span>
@@ -237,7 +237,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
                 type="button"
                 disabled={busy}
                 onClick={() => void handleUnsubscribe()}
-                className="kw-btn-sec h-9 px-3.5 text-[var(--font-size-meta)]"
+                className="kw-btn-sec h-9 px-3.5 kw-text-meta"
               >
                 关闭本机
               </button>
@@ -248,7 +248,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
                 type="button"
                 disabled={busy || !canSubscribe}
                 onClick={() => void handleSubscribe()}
-                className="kw-btn-primary h-9 flex-1 px-4 text-[var(--font-size-meta)]"
+                className="kw-btn-primary h-9 flex-1 px-4 kw-text-meta"
               >
                 <Bell className="h-3.5 w-3.5" />
                 <span>开启本机通知</span>
@@ -258,7 +258,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
                   type="button"
                   disabled={busy}
                   onClick={() => void handleTest()}
-                  className="kw-btn-sec h-9 px-3.5 text-[var(--font-size-meta)]"
+                  className="kw-btn-sec h-9 px-3.5 kw-text-meta"
                 >
                   <Send className="h-3.5 w-3.5" />
                   <span>向已订阅设备发测试</span>
@@ -288,7 +288,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
 
         {/* Subscribed Devices */}
         {loading ? (
-          <div className="py-4 text-center text-[var(--font-size-meta)] text-[var(--t-text-muted)]">正在同步订阅状态…</div>
+          <div className="py-4 text-center kw-text-meta text-[var(--t-text-muted)]">正在同步订阅状态…</div>
         ) : subs.length > 0 ? (
           <div className="space-y-2">
             <div className="text-xs font-medium text-[var(--t-text-secondary)]">已订阅设备 ({subs.length})</div>
@@ -339,7 +339,7 @@ export function PushSheet({ open, onOpenChange }: { open: boolean; onOpenChange:
           <button
             type="button"
             onClick={() => setShowAPI((v) => !v)}
-            className="flex w-full items-center justify-between px-4 py-3 text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]"
+            className="flex w-full items-center justify-between px-4 py-3 kw-text-meta font-medium text-[var(--t-text-primary)]"
           >
             <span className="flex items-center gap-2">
               <Terminal className="h-4 w-4 text-[var(--t-text-secondary)]" />

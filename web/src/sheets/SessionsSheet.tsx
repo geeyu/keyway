@@ -87,9 +87,9 @@ export function SessionsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
     >
       <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-surface)]">
         {loading ? (
-          <div className="p-5 text-center text-[var(--font-size-meta)] text-[var(--t-text-muted)]">正在加载…</div>
+          <div className="p-5 text-center kw-text-meta text-[var(--t-text-muted)]">正在加载…</div>
         ) : items.length === 0 ? (
-          <div className="p-5 text-center text-[var(--font-size-meta)] text-[var(--t-text-muted)]">暂无追踪中的设备会话</div>
+          <div className="p-5 text-center kw-text-meta text-[var(--t-text-muted)]">暂无追踪中的设备会话</div>
         ) : (
           items.map((s) => {
             const isMob = /iphone|ipad|android|mobile/i.test(s.user_agent || '');

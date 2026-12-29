@@ -318,7 +318,7 @@ export function ReportsNativeView({
                       triggerHaptic('selection');
                       setLimit((prev) => prev + PAGE_STEP);
                     }}
-                    className="kw-btn-sec h-9 px-5 text-[var(--font-size-meta)]"
+                    className="kw-btn-sec h-9 px-5 kw-text-meta"
                   >
                     加载更多（剩余 {filtered.length - visible.length} 份）
                   </button>
@@ -376,7 +376,7 @@ export function ReportsNativeView({
                     triggerHaptic('light');
                     onRequestShare(itemPath(readingItem), readingItem.title || readingItem.name);
                   }}
-                  className="kw-btn-primary h-8 px-3 text-[var(--font-size-meta)]"
+                  className="kw-btn-primary h-8 px-3 kw-text-meta"
                 >
                   <Share2 className="h-3.5 w-3.5" />
                   <span>分享此页</span>
@@ -385,7 +385,7 @@ export function ReportsNativeView({
                   href={`${basePath}${itemPath(readingItem)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="kw-btn-sec hidden h-8 px-3 text-[var(--font-size-meta)] sm:inline-flex"
+                  className="kw-btn-sec hidden h-8 px-3 kw-text-meta sm:inline-flex"
                 >
                   <ExternalLink className="h-3.5 w-3.5" />
                   <span>新标签</span>
@@ -396,7 +396,7 @@ export function ReportsNativeView({
             {/* Report Content Stage */}
             <div className="relative min-h-0 flex-1 bg-[var(--t-bg-surface)]">
               {!frameLoaded && (
-                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 bg-[var(--t-bg-surface)] text-[var(--font-size-meta)] text-[var(--t-text-muted)]">
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 bg-[var(--t-bg-surface)] kw-text-meta text-[var(--t-text-muted)]">
                   <Preloader className="h-4 w-4" />
                   <span>正在载入报告…</span>
                 </div>

@@ -142,7 +142,7 @@ export function ServiceActionSheet() {
     : '';
 
   const subtitle = svc
-    ? `${h?.status === 'up' ? `在线 ${h.latency_ms !== undefined && h.latency_ms < 1 ? '<1ms' : `${h.latency_ms ?? 0}ms`} · ` : h?.status === 'down' ? '离线 · ' : ''}/p${svc.path}/ → ${svc.host}:${svc.port}`
+    ? `${h?.status === 'up' ? `在线 ${h.latency_ms !== undefined && h.latency_ms < 1 ? '<1ms' : `${h.latency_ms ?? 0}ms`} · ` : h?.status === 'down' ? '离线 · ' : ''}/p${svc.path}/ → ${svc.scheme === 'static' ? `static://${svc.backend_path || '/'}` : `${svc.host}:${svc.port}`}`
     : '';
 
   return (
@@ -183,22 +183,11 @@ export function ServiceActionSheet() {
                 openApp(svc);
               }}
             />
-            {mode !== 'lan_only' ? (
-              <QuickTile
-                icon={<Share2 className="h-4.5 w-4.5" strokeWidth={1.75} />}
-                label={activeSubpage ? '分享此页' : '临时分享'}
-                onClick={() => runAfterClose(() => openShare(svc, activeSubpage))}
-              />
-            ) : (
-              <QuickTile
-                icon={<Wifi className="h-4.5 w-4.5" strokeWidth={1.75} />}
-                label="复制内网"
-                onClick={() => {
-                  close();
-                  void copyText((lan || pub) + serviceProxyURL(svc), '已复制内网链接');
-                }}
-              />
-            )}
+            <QuickTile
+              icon={<Share2 className="h-4.5 w-4.5" strokeWidth={1.75} />}
+              label={activeSubpage ? '分享此页' : mode === 'lan_only' ? '内网分享' : '对外分享'}
+              onClick={() => runAfterClose(() => openShare(svc, activeSubpage))}
+            />
             <QuickTile
               icon={<Copy className="h-4.5 w-4.5" strokeWidth={1.75} />}
               label="复制链接"
@@ -255,7 +244,7 @@ export function ServiceActionSheet() {
                     type="button"
                     disabled={!canMoveUp}
                     onClick={() => void moveService(-1)}
-                    className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--kw-well)] px-3 text-[var(--font-size-meta)] font-medium text-[var(--kw-text)] transition-transform active:scale-95 disabled:opacity-35"
+                    className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--kw-well)] px-3 kw-text-meta font-medium text-[var(--kw-text)] transition-transform active:scale-95 disabled:opacity-35"
                   >
                     <ArrowUp className="h-3.5 w-3.5" />
                     <span>上移</span>
@@ -264,7 +253,7 @@ export function ServiceActionSheet() {
                     type="button"
                     disabled={!canMoveDown}
                     onClick={() => void moveService(1)}
-                    className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--kw-well)] px-3 text-[var(--font-size-meta)] font-medium text-[var(--kw-text)] transition-transform active:scale-95 disabled:opacity-35"
+                    className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--kw-well)] px-3 kw-text-meta font-medium text-[var(--kw-text)] transition-transform active:scale-95 disabled:opacity-35"
                   >
                     <ArrowDown className="h-3.5 w-3.5" />
                     <span>下移</span>

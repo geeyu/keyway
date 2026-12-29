@@ -30,17 +30,26 @@ func (s *Server) handleConsole(w http.ResponseWriter, r *http.Request) {
 	if svcs == nil {
 		svcs = []domain.Service{}
 	}
+	activeShares := 0
+	if shareList, serr := s.store.ListShareLinks(""); serr == nil {
+		for _, sh := range shareList {
+			if !sh.IsExhausted() {
+				activeShares++
+			}
+		}
+	}
 	setGatewaySecurityHeaders(w)
 	s.web.RenderConsole(w, http.StatusOK, web.ConsoleBootData{
-		SiteTitle:  snap.Settings.SiteTitle,
-		Username:   snap.Owner.Username,
-		Version:    s.opts.Version,
-		Port:       s.opts.ListenPort,
-		LANOrigins: sysports.DetectLANOrigins(s.opts.ListenPort),
-		Services:   svcs,
-		Health:     s.health.Snapshot(),
-		Stats:      s.stats.Snapshot(),
-		Settings:   snap.Settings,
+		SiteTitle:    snap.Settings.SiteTitle,
+		Username:     snap.Owner.Username,
+		Version:      s.opts.Version,
+		Port:         s.opts.ListenPort,
+		LANOrigins:   sysports.DetectLANOrigins(s.opts.ListenPort),
+		Services:     svcs,
+		ActiveShares: activeShares,
+		Health:       s.health.Snapshot(),
+		Stats:        s.stats.Snapshot(),
+		Settings:     snap.Settings,
 	})
 }
 

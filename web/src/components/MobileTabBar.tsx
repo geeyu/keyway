@@ -1,10 +1,11 @@
-import { Activity, LayoutGrid, ScrollText, UserRound } from 'lucide-react';
+import { Activity, LayoutGrid, ScrollText, Share2, UserRound } from 'lucide-react';
 import { triggerHaptic } from '../lib/haptics';
 import { useKeyway } from '../lib/store';
 import type { TabKey } from '../lib/types';
 
 const TABS: { key: TabKey; label: string; Icon: typeof LayoutGrid }[] = [
   { key: 'apps', label: '应用', Icon: LayoutGrid },
+  { key: 'shares', label: '分享', Icon: Share2 },
   { key: 'pulse', label: '动态', Icon: Activity },
   { key: 'logs', label: '日志', Icon: ScrollText },
   { key: 'me', label: '我的', Icon: UserRound }
@@ -23,7 +24,7 @@ export function MobileTabBar() {
       className="kw-glass-tabbar fixed inset-x-0 bottom-0 z-40 lg:hidden"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
-      <div className="grid h-[var(--size-tabbar)] grid-cols-4 px-2">
+      <div className="grid h-[var(--size-tabbar)] grid-cols-5 px-1.5">
         {TABS.map(({ key, label, Icon }) => {
           const active = tab === key;
           return (
@@ -42,7 +43,7 @@ export function MobileTabBar() {
               }`}
             >
               <span
-                className={`relative inline-flex h-7 w-12 items-center justify-center rounded-full transition-colors ${
+                className={`relative inline-flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
                   active ? 'bg-[var(--color-accent-primary-soft)]' : ''
                 }`}
               >

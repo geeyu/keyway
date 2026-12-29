@@ -194,10 +194,16 @@ export function AppsView() {
               </span>
             )}
           </div>
-          <p className="mt-1 truncate text-[var(--font-size-meta)] text-[var(--color-text-secondary)]">
-            <span className="font-mono">{hostDisplay}</span>
-            <span className="mx-1.5 text-[var(--color-border-strong)]">/</span>
-            <span>监听 :{boot.port}</span>
+          <p className="mt-1 truncate kw-text-meta text-[var(--color-text-secondary)]">
+            {hostDisplay.includes(`:${boot.port}`) ? (
+              <span className="font-mono">监听 {hostDisplay}</span>
+            ) : (
+              <>
+                <span className="font-mono">{hostDisplay}</span>
+                <span className="mx-1.5 text-[var(--color-border-strong)]">/</span>
+                <span>监听 :{boot.port}</span>
+              </>
+            )}
           </p>
         </div>
 
@@ -301,7 +307,7 @@ export function AppsView() {
           <div className="text-base font-semibold text-[var(--color-text-primary)]">
             {searchQuery.trim() ? `没有匹配「${searchQuery.trim()}」的应用` : '当前分类下暂无应用'}
           </div>
-          <p className="mt-1.5 text-[var(--font-size-meta)] text-[var(--color-text-secondary)]">
+          <p className="mt-1.5 kw-text-meta text-[var(--color-text-secondary)]">
             可清除筛选条件查看全部 {total} 项应用。
           </p>
           <button
@@ -333,20 +339,15 @@ export function AppsView() {
                   const mode = serviceAccessMode(svc);
                   const meta = accessModeMeta(mode);
                   const PermIcon = PERM_GLYPH[mode];
-                  const canShare = mode !== 'lan_only';
 
                   const swipeActions: SwipeAction[] = [
-                    ...(canShare
-                      ? [
-                          {
-                            key: 'share',
-                            label: '分享',
-                            tone: 'primary' as const,
-                            icon: <Share2 className="h-4 w-4" />,
-                            onAction: () => openShare(svc)
-                          }
-                        ]
-                      : []),
+                    {
+                      key: 'share',
+                      label: '分享',
+                      tone: 'primary' as const,
+                      icon: <Share2 className="h-4 w-4" />,
+                      onAction: () => openShare(svc)
+                    },
                     {
                       key: 'manage',
                       label: '管理',
@@ -467,9 +468,11 @@ export function AppsView() {
                             {proxyPath}
                           </td>
                           <td className="font-mono text-xs text-[var(--color-text-muted)] tabular">
-                            {svc.host}:{svc.port}
+                            {svc.scheme === 'static'
+                              ? `static · ${svc.backend_path || '/'}`
+                              : `${svc.host}:${svc.port}`}
                           </td>
-                          <td className="text-[var(--font-size-meta)] text-[var(--color-text-secondary)]">
+                          <td className="kw-text-meta text-[var(--color-text-secondary)]">
                             {svc.category || '未分类'}
                           </td>
                           <td>
@@ -524,6 +527,15 @@ export function AppsView() {
                               >
                                 <Copy className="h-3.5 w-3.5" />
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => openShare(svc)}
+                                aria-label={`对外分享 ${svc.name}`}
+                                title="对外分享 /s/"
+                                className="kw-btn-ghost h-8 w-8 rounded-full"
+                              >
+                                <Share2 className="h-3.5 w-3.5" />
+                              </button>
                               <a
                                 href={proxyPath}
                                 target="_blank"
@@ -560,6 +572,7 @@ export function AppsView() {
                     health={health[svc.id]}
                     settings={settings}
                     onOpen={() => openApp(svc)}
+                    onShare={() => openShare(svc)}
                     onMore={() => setActionSvc(svc)}
                   />
                 ))}
@@ -570,7 +583,7 @@ export function AppsView() {
                   <section key={group.name} className="space-y-2.5">
                     {categories.length > 1 && (
                       <div className="flex items-center gap-2">
-                        <h2 className="text-[var(--font-size-meta)] font-semibold text-[var(--color-text-secondary)]">
+                        <h2 className="kw-text-meta font-semibold text-[var(--color-text-secondary)]">
                           {group.name}
                         </h2>
                         <span className="font-mono text-xs text-[var(--color-text-muted)] tabular">
@@ -586,6 +599,7 @@ export function AppsView() {
                           health={health[svc.id]}
                           settings={settings}
                           onOpen={() => openApp(svc)}
+                          onShare={() => openShare(svc)}
                           onMore={() => setActionSvc(svc)}
                         />
                       ))}
@@ -606,12 +620,14 @@ function ServiceCard({
   health,
   settings,
   onOpen,
+  onShare,
   onMore
 }: {
   svc: Service;
   health?: { status: string; latency_ms?: number };
   settings: { public_origin?: string };
   onOpen: () => void;
+  onShare: () => void;
   onMore: () => void;
 }) {
   const holdTimer = useRef<number | null>(null);
@@ -682,8 +698,9 @@ function ServiceCard({
       </button>
 
       {/* Description: Uniform 2-line block prevents awkward single-line truncation */}
-      <p className="kw-card-desc mt-3 text-[var(--font-size-meta)] text-[var(--color-text-secondary)]">
-        {svc.description || `${svc.host}:${svc.port}`}
+      <p className="kw-card-desc mt-3 kw-text-meta text-[var(--color-text-secondary)]">
+        {svc.description ||
+          (svc.scheme === 'static' ? `静态托管 · ${svc.backend_path || '/'}` : `${svc.host}:${svc.port}`)}
       </p>
 
       {/* Footer: Left = Status + Access Strategy, Right = Always-accessible Copy & More */}
@@ -723,7 +740,7 @@ function ServiceCard({
           </span>
         </div>
 
-        <div className="relative z-10 flex shrink-0 items-center gap-1">
+        <div className="relative z-10 flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             onClick={() => void copyText(preferredURL, `已复制 ${svc.name} 链接`)}
@@ -735,9 +752,18 @@ function ServiceCard({
           </button>
           <button
             type="button"
+            onClick={onShare}
+            aria-label={`对外分享 ${svc.name}`}
+            title="对外分享 /s/"
+            className="kw-btn-ghost h-8 w-8 rounded-full opacity-75 transition-opacity group-hover:opacity-100"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
             onClick={onMore}
             aria-label={`${svc.name} 更多操作`}
-            title="服务管理与分享"
+            title="服务管理"
             className="kw-btn-ghost h-8 w-8 rounded-full opacity-80 transition-opacity group-hover:opacity-100"
           >
             <MoreHorizontal className="h-4 w-4" />
@@ -901,7 +927,7 @@ function EmptyHero({ onOpenEditor }: { onOpenEditor: (preset?: Partial<Service>)
                       access_mode: 'private'
                     })
                   }
-                  className="kw-btn-sec h-9 shrink-0 rounded-full px-3.5 text-[var(--font-size-meta)]"
+                  className="kw-btn-sec h-9 shrink-0 rounded-full px-3.5 kw-text-meta"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
                   <span className="font-mono font-semibold">:{p.port}</span>

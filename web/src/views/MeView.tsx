@@ -43,7 +43,7 @@ interface UpdateCheckResponse {
 }
 
 export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
-  const { settings, pushSubscribed, setInstallOpen, openSharesManager } = useKeyway();
+  const { settings, pushSubscribed, activeSharesCount, setInstallOpen, openSharesManager } = useKeyway();
 
   const [passkeysOpen, setPasskeysOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -109,7 +109,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
                 {boot.version.split('-')[0]}
               </span>
             </div>
-            <p className="mt-1 truncate text-[var(--font-size-meta)] text-[var(--color-text-secondary)]">
+            <p className="mt-1 truncate kw-text-meta text-[var(--color-text-secondary)]">
               <span>{siteTitle}</span>
               <span className="mx-1.5 text-[var(--color-border-strong)]">/</span>
               <span className="font-mono">监听 :{boot.port}</span>
@@ -141,7 +141,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
                   {boot.version.split('-')[0]}
                 </span>
               </div>
-              <div className="mt-0.5 truncate text-[var(--font-size-meta)] text-[var(--color-text-muted)]">
+              <div className="mt-0.5 truncate kw-text-meta text-[var(--color-text-muted)]">
                 {siteTitle} · :{boot.port}
               </div>
             </div>
@@ -162,7 +162,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         {/* Group 1: Security & Notifications */}
         <section className="space-y-2.5">
-          <h2 className="px-0.5 text-[var(--font-size-meta)] font-semibold text-[var(--color-text-secondary)]">
+          <h2 className="px-0.5 kw-text-meta font-semibold text-[var(--color-text-secondary)]">
             通知与安全
           </h2>
           <div className="kw-ios-group overflow-hidden rounded-[var(--radius-lg)]">
@@ -184,8 +184,8 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
             <SettingsRow
               icon={Share2}
               tone="teal"
-              title="临时分享链接"
-              value="管理与吊销"
+              title="对外分享中心"
+              value={activeSharesCount > 0 ? `${activeSharesCount} 条生效` : '管理与创建'}
               onClick={() => openSharesManager()}
             />
             <SettingsRow
@@ -213,7 +213,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
 
         {/* Group 2: Gateway & Tools */}
         <section className="space-y-2.5">
-          <h2 className="px-0.5 text-[var(--font-size-meta)] font-semibold text-[var(--color-text-secondary)]">
+          <h2 className="px-0.5 kw-text-meta font-semibold text-[var(--color-text-secondary)]">
             网关与工具
           </h2>
           <div className="kw-ios-group overflow-hidden rounded-[var(--radius-lg)]">
@@ -270,7 +270,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {checkingUpdate ? (
-                    <span className="inline-flex items-center gap-1.5 text-[var(--font-size-meta)] text-[var(--color-text-muted)]">
+                    <span className="inline-flex items-center gap-1.5 kw-text-meta text-[var(--color-text-muted)]">
                       <Preloader className="h-3.5 w-3.5" />
                       <span>检查中…</span>
                     </span>
@@ -285,7 +285,7 @@ export function MeView({ onOpenPush }: { onOpenPush: () => void }) {
                     </span>
                   ) : (
                     <>
-                      <span className="text-[var(--font-size-meta)] text-[var(--color-text-muted)]">
+                      <span className="kw-text-meta text-[var(--color-text-muted)]">
                         点击检查
                       </span>
                       <ChevronRight className="h-4 w-4 text-[var(--color-text-muted)] opacity-70" strokeWidth={1.8} />
@@ -405,7 +405,7 @@ function SettingsRow({
       <span className="flex shrink-0 items-center gap-1.5">
         {value && (
           <span
-            className={`max-w-44 truncate text-[var(--font-size-meta)] ${
+            className={`max-w-44 truncate kw-text-meta ${
               monoValue ? 'font-mono' : ''
             } ${valueTone === 'ok' ? 'font-medium text-[var(--color-accent-ok)]' : 'text-[var(--color-text-muted)]'}`}
           >

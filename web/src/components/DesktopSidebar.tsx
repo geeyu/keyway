@@ -6,6 +6,7 @@ import {
   PanelLeftOpen,
   ScrollText,
   Search,
+  Share2,
   Smartphone,
   UserRound
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import { ServiceAvatar } from './ServiceAvatar';
 
 const NAV_ITEMS: { key: TabKey; label: string; Icon: typeof LayoutGrid }[] = [
   { key: 'apps', label: '应用', Icon: LayoutGrid },
+  { key: 'shares', label: '分享', Icon: Share2 },
   { key: 'pulse', label: '动态', Icon: Activity },
   { key: 'logs', label: '日志', Icon: ScrollText },
   { key: 'me', label: '我的', Icon: UserRound }
@@ -42,6 +44,7 @@ export function DesktopSidebar({
     openServiceIds,
     openApp,
     services,
+    activeSharesCount,
     health,
     settings,
     setCmdOpen,
@@ -207,6 +210,11 @@ export function DesktopSidebar({
               {key === 'apps' && total > 0 && (
                 <span className="font-mono text-xs text-[var(--color-text-muted)] tabular">{total}</span>
               )}
+              {key === 'shares' && activeSharesCount > 0 && (
+                <span className="font-mono text-xs text-[var(--color-text-muted)] tabular">
+                  {activeSharesCount}
+                </span>
+              )}
               {key === 'pulse' && down > 0 && (
                 <span className="rounded-full bg-[var(--color-accent-danger-soft)] px-2 py-0.5 font-mono text-xs font-semibold leading-none text-[var(--color-accent-danger)] tabular">
                   {down}
@@ -243,7 +251,7 @@ export function DesktopSidebar({
                   }`}
                 >
                   <ServiceAvatar svc={svc} size="xs" />
-                  <span className="min-w-0 flex-1 truncate text-[var(--font-size-meta)]">{svc.name}</span>
+                  <span className="min-w-0 flex-1 truncate kw-text-meta">{svc.name}</span>
                   <span
                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                       isUp ? 'bg-emerald-600' : isDown ? 'bg-red-600' : 'bg-slate-400'
@@ -261,7 +269,7 @@ export function DesktopSidebar({
         <button
           type="button"
           onClick={() => setCmdOpen(true)}
-          className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 text-left text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
+          className="flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2.5 text-left kw-text-meta font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
         >
           <span className="flex items-center gap-2">
             <Command className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" />
@@ -273,7 +281,7 @@ export function DesktopSidebar({
         <button
           type="button"
           onClick={() => setInstallOpen(true)}
-          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 text-left text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
+          className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 text-left kw-text-meta font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
         >
           <Smartphone className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-muted)]" strokeWidth={1.75} />
           <span>装到手机桌面</span>
@@ -284,7 +292,7 @@ export function DesktopSidebar({
             {firstChar(boot.username)}
           </span>
           <div className="min-w-0 flex-1 leading-tight">
-            <div className="truncate text-[var(--font-size-meta)] font-semibold text-[var(--color-text-primary)]">
+            <div className="truncate kw-text-meta font-semibold text-[var(--color-text-primary)]">
               {boot.username || 'owner'}
             </div>
             <div className="mt-0.5 truncate font-mono text-xs text-[var(--color-text-muted)]">

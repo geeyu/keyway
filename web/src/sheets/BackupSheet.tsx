@@ -36,7 +36,7 @@ export function BackupSheet({ open, onOpenChange }: { open: boolean; onOpenChang
           <a
             href="/_/api/backup/config"
             download=""
-            className="kw-btn-sec h-10 text-[var(--font-size-meta)]"
+            className="kw-btn-sec h-10 kw-text-meta"
           >
             <FileJson className="h-4 w-4 text-[var(--t-text-secondary)]" />
             <span>导出配置 JSON</span>
@@ -44,7 +44,7 @@ export function BackupSheet({ open, onOpenChange }: { open: boolean; onOpenChang
           <a
             href="/_/api/backup/db"
             download=""
-            className="kw-btn-primary h-10 text-[var(--font-size-meta)]"
+            className="kw-btn-primary h-10 kw-text-meta"
           >
             <Download className="h-4 w-4" />
             <span>下载 SQLite 热快照</span>

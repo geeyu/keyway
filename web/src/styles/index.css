@@ -58,6 +58,10 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.kw-text-meta {
+  font-size: var(--font-size-meta);
+}
+
 @layer components {
   /* ==========================================================================
      Keyway v4.1 Liquid Optical Glass Surfaces (100% DTCG Token Driven)
@@ -409,6 +413,31 @@ body {
     border-color: var(--kw-glass-border-rim);
     box-shadow: var(--kw-seg-thumb-shadow);
     font-weight: var(--font-weight-semibold);
+  }
+
+  /* Multi-row responsive segmented grid (concentric rounded rectangle on narrow screens, pill on sm+) */
+  .kw-segmented-grid {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--kw-seg-pad);
+    border-radius: var(--radius-md);
+    background-color: var(--kw-seg-track-fill);
+    border: var(--border-width-default) solid var(--kw-glass-border-rim);
+    box-shadow: var(--kw-seg-track-shadow);
+  }
+
+  .kw-segmented-grid .kw-seg-btn {
+    border-radius: var(--radius-sm);
+  }
+
+  @media (min-width: 640px) {
+    .kw-segmented-grid {
+      border-radius: var(--radius-full);
+    }
+
+    .kw-segmented-grid .kw-seg-btn {
+      border-radius: var(--radius-full);
+    }
   }
 
   /* True alpha right-edge fade mask for horizontal scrollable pill rails over translucent glass */

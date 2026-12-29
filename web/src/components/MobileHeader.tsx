@@ -13,8 +13,10 @@ export function MobileHeader({ onOpenPush }: { onOpenPush: () => void }) {
     tab,
     setTab,
     services,
+    activeSharesCount,
     health,
     openEditor,
+    openNewShare,
     pushSubscribed,
     setCmdOpen
   } = useKeyway();
@@ -26,11 +28,13 @@ export function MobileHeader({ onOpenPush }: { onOpenPush: () => void }) {
   const title =
     tab === 'apps'
       ? '应用'
-      : tab === 'pulse'
-        ? '动态'
-        : tab === 'logs'
-          ? '日志'
-          : '我的';
+      : tab === 'shares'
+        ? '分享'
+        : tab === 'pulse'
+          ? '动态'
+          : tab === 'logs'
+            ? '日志'
+            : '我的';
 
   return (
     <header
@@ -61,13 +65,18 @@ export function MobileHeader({ onOpenPush }: { onOpenPush: () => void }) {
               <span
                 className={`h-1.5 w-1.5 rounded-full ${down > 0 ? 'bg-red-600' : 'bg-emerald-600'}`}
               />
-              {down > 0 ? `${down} 异常` : `${up}/${total} 在线`}
+              {down > 0 ? `${down} 项离线` : `${up}/${total} 在线`}
+            </span>
+          )}
+          {tab === 'shares' && activeSharesCount > 0 && (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-accent-primary-soft)] px-2.5 py-0.5 font-mono text-xs font-semibold text-[var(--color-accent-primary)] tabular">
+              {activeSharesCount} 条生效
             </span>
           )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {(tab === 'apps' || tab === 'logs') && (
+          {(tab === 'apps' || tab === 'shares' || tab === 'logs') && (
             <button
               type="button"
               onClick={() => {
@@ -102,6 +111,19 @@ export function MobileHeader({ onOpenPush }: { onOpenPush: () => void }) {
                 openEditor(null);
               }}
               aria-label="添加应用"
+              className="kw-btn-primary h-11 w-11 rounded-full"
+            >
+              <Plus className="h-4.5 w-4.5" strokeWidth={2.3} />
+            </button>
+          )}
+          {tab === 'shares' && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic('selection');
+                openNewShare();
+              }}
+              aria-label="新建对外分享"
               className="kw-btn-primary h-11 w-11 rounded-full"
             >
               <Plus className="h-4.5 w-4.5" strokeWidth={2.3} />

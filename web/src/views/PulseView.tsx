@@ -169,7 +169,7 @@ export function PulseView() {
         {serviceRows.length === 0 ? (
           <div className="kw-surface rounded-[var(--radius-lg)] px-6 py-10 text-center">
             <p className="text-sm font-semibold text-[var(--color-text-primary)]">尚未接入任何被代理服务</p>
-            <p className="mt-1 text-[var(--font-size-meta)] text-[var(--color-text-secondary)]">
+            <p className="mt-1 kw-text-meta text-[var(--color-text-secondary)]">
               前往应用列表添加服务后，这里将持续展示延迟曲线与流量统计。
             </p>
             <button
@@ -279,7 +279,7 @@ function MetricCell({
   return (
     <div className="kw-surface rounded-[var(--radius-lg)] px-4 py-3.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-muted)]">{label}</span>
+        <span className="kw-text-meta font-medium text-[var(--color-text-muted)]">{label}</span>
         <GlassIconTile icon={icon} tone={iconTone} variant="frosted" size="xs" />
       </div>
       <div

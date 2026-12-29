@@ -395,6 +395,7 @@ const (
 	ActionTokenRevoked     AuditAction = "token_revoked"
 	ActionShareCreated     AuditAction = "share_created"
 	ActionShareRevoked     AuditAction = "share_revoked"
+	ActionSharePruned      AuditAction = "share_pruned"
 	ActionSettingsUpdated  AuditAction = "settings_updated"
 	ActionBackupExported   AuditAction = "backup_exported"
 	ActionPushSubscribed   AuditAction = "push_subscribed"

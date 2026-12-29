@@ -267,3 +267,63 @@ func TestDecoupledShareProxyPasscodeLANCapabilityAndOnce(t *testing.T) {
 		t.Fatalf("public request to lan_only root_path = %d, want 403", rrHookPub.Code)
 	}
 }
+
+func TestAPISharesCleanEndpoint(t *testing.T) {
+	srv, st, totpSecret := newTestServer(t, true)
+	cookie := loginSessionCookie(t, srv, totpSecret)
+	h := srv.Handler()
+
+	// Create 1 exhausted share (max_uses=1, consumed) and 1 active permanent share.
+	exhausted, _, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Once",
+		TargetType: domain.ShareTargetStatic,
+		TargetURL:  t.TempDir(),
+		Network:    domain.ShareNetworkPublic,
+		MaxUses:    1,
+		TTL:        time.Hour,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := st.ConsumeShareUse(exhausted.ID); err != nil || !ok {
+		t.Fatalf("ConsumeShareUse = %v err=%v", ok, err)
+	}
+	kept, _, err := st.CreateShare(domain.CreateShareInput{
+		Name:       "Permanent",
+		Slug:       "keep-me",
+		TargetType: domain.ShareTargetStatic,
+		TargetURL:  t.TempDir(),
+		Network:    domain.ShareNetworkPublic,
+		TTL:        0,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Unauthenticated POST is rejected.
+	rrUnauth := httptest.NewRecorder()
+	reqUnauth := httptest.NewRequest(http.MethodPost, "/_/api/shares/clean", nil)
+	h.ServeHTTP(rrUnauth, reqUnauth)
+	if rrUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth clean = %d, want 401", rrUnauth.Code)
+	}
+
+	// Owner POST prunes exhausted share and keeps active permanent share.
+	rrClean := httptest.NewRecorder()
+	reqClean := httptest.NewRequest(http.MethodPost, "/_/api/shares/clean", nil)
+	reqClean.Header.Set("Cookie", cookie)
+	reqClean.Header.Set("Origin", "http://example.com")
+	reqClean.Host = "example.com"
+	h.ServeHTTP(rrClean, reqClean)
+	if rrClean.Code != http.StatusOK || !strings.Contains(rrClean.Body.String(), `"pruned":1`) {
+		t.Fatalf("owner clean = %d body=%q", rrClean.Code, rrClean.Body.String())
+	}
+
+	remaining, err := st.ListShareLinks("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 1 || remaining[0].ID != kept.ID {
+		t.Fatalf("remaining shares after clean = %+v, want only %s", remaining, kept.ID)
+	}
+}

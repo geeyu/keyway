@@ -508,7 +508,7 @@ export function ShipitNativeView({
                 <button
                   type="button"
                   onClick={() => void handleRefreshToken('edge')}
-                  className="kw-btn-sec h-8 px-3 text-[var(--font-size-meta)]"
+                  className="kw-btn-sec h-8 px-3 kw-text-meta"
                 >
                   <RefreshCw className="h-3 w-3" />
                   <span>刷新凭据</span>
@@ -516,7 +516,7 @@ export function ShipitNativeView({
                 <button
                   type="button"
                   onClick={() => void handleCopyToken()}
-                  className="kw-btn-sec h-8 px-3 text-[var(--font-size-meta)]"
+                  className="kw-btn-sec h-8 px-3 kw-text-meta"
                 >
                   <Copy className="h-3 w-3" />
                   <span>Token</span>
@@ -594,7 +594,7 @@ export function ShipitNativeView({
                 {/* Live Version Summary */}
                 <div className="kw-surface rounded-[var(--radius-md)] p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--font-size-meta)] font-semibold text-[var(--t-text-muted)]">当前线上版本</span>
+                    <span className="kw-text-meta font-semibold text-[var(--t-text-muted)]">当前线上版本</span>
                     <span className="font-mono text-xs text-[var(--t-text-muted)]">
                       #{selectedApp.id} · {selectedApp.namespace}/{selectedApp.deployment}
                     </span>
@@ -603,7 +603,7 @@ export function ShipitNativeView({
                     {selectedApp.live?.version || selectedApp.deployed?.image_version || '—'}
                   </div>
                   {selectedApp.deployed?.publish_message && (
-                    <p className="mt-2 text-[var(--font-size-meta)] text-[var(--t-text-secondary)]">
+                    <p className="mt-2 kw-text-meta text-[var(--t-text-secondary)]">
                       {selectedApp.deployed.publish_message}
                     </p>
                   )}
@@ -624,13 +624,13 @@ export function ShipitNativeView({
                 </div>
 
                 {historyLoading ? (
-                  <div className="flex items-center justify-center gap-2 py-10 text-[var(--font-size-meta)] text-[var(--t-text-muted)]">
+                  <div className="flex items-center justify-center gap-2 py-10 kw-text-meta text-[var(--t-text-muted)]">
                     <Preloader className="h-4 w-4" />
                     <span>加载历史记录…</span>
                   </div>
                 ) : historyTab === 'builds' ? (
                   builds.length === 0 ? (
-                    <div className="kw-surface rounded-[var(--radius-md)] py-8 text-center text-[var(--font-size-meta)] text-[var(--t-text-muted)]">
+                    <div className="kw-surface rounded-[var(--radius-md)] py-8 text-center kw-text-meta text-[var(--t-text-muted)]">
                       暂无构建记录
                     </div>
                   ) : (
@@ -676,7 +676,7 @@ export function ShipitNativeView({
                     </InsetGroup>
                   )
                 ) : releases.length === 0 ? (
-                  <div className="kw-surface rounded-[var(--radius-md)] py-8 text-center text-[var(--font-size-meta)] text-[var(--t-text-muted)]">
+                  <div className="kw-surface rounded-[var(--radius-md)] py-8 text-center kw-text-meta text-[var(--t-text-muted)]">
                     暂无发布记录
                   </div>
                 ) : (
@@ -771,7 +771,7 @@ export function ShipitNativeView({
       >
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <span className="block text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]">
+            <span className="block kw-text-meta font-medium text-[var(--t-text-primary)]">
               目标分支
             </span>
             <SelectMenu
@@ -789,7 +789,7 @@ export function ShipitNativeView({
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]">
+            <span className="block kw-text-meta font-medium text-[var(--t-text-primary)]">
               指定 Commit（默认最新）
             </span>
             <SelectMenu
@@ -809,7 +809,7 @@ export function ShipitNativeView({
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="shipit-reason" className="text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]">
+            <label htmlFor="shipit-reason" className="kw-text-meta font-medium text-[var(--t-text-primary)]">
               版本说明 <span className="text-[var(--t-danger)]">*</span>
             </label>
             <textarea

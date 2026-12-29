@@ -119,7 +119,7 @@ export function GlassSheet({
                     {title || '详情'}
                   </h2>
                   {subtitle && (
-                    <p className="mt-0.5 truncate text-[var(--font-size-meta)] text-[var(--color-text-muted)]">
+                    <p className="mt-0.5 line-clamp-2 kw-text-meta text-[var(--color-text-muted)]">
                       {subtitle}
                     </p>
                   )}
@@ -137,13 +137,13 @@ export function GlassSheet({
           )}
 
           <div className="relative flex min-h-0 flex-1 flex-col">
-            <div className="kw-scroll-clean flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-6">
+            <div className="kw-scroll-clean flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-8">
               {children}
             </div>
             {footer && (
               <div
                 aria-hidden="true"
-                className="kw-sheet-fade pointer-events-none absolute inset-x-0 bottom-0 h-5"
+                className="kw-sheet-fade pointer-events-none absolute inset-x-0 bottom-0 h-6"
               />
             )}
           </div>
@@ -182,7 +182,7 @@ export function GlassSheet({
                     {title || '详情'}
                   </Drawer.Title>
                   {subtitle && (
-                    <Drawer.Description className="mt-0.5 truncate text-[var(--font-size-meta)] text-[var(--color-text-muted)]">
+                    <Drawer.Description className="mt-0.5 line-clamp-2 kw-text-meta text-[var(--color-text-muted)]">
                       {subtitle}
                     </Drawer.Description>
                   )}
@@ -203,12 +203,20 @@ export function GlassSheet({
             <Drawer.Title className="sr-only">{typeof title === 'string' ? title : '菜单'}</Drawer.Title>
           )}
 
-          <div
-            data-vaul-no-drag=""
-            className="kw-scroll-clean flex-1 overflow-y-auto overscroll-contain px-5 py-4"
-            style={{ paddingBottom: footer ? '16px' : 'calc(20px + env(safe-area-inset-bottom, 0px))' }}
-          >
-            {children}
+          <div className="relative flex min-h-0 flex-1 flex-col">
+            <div
+              data-vaul-no-drag=""
+              className="kw-scroll-clean flex-1 overflow-y-auto overscroll-contain px-5 pt-4"
+              style={{ paddingBottom: footer ? '28px' : 'calc(24px + env(safe-area-inset-bottom, 0px))' }}
+            >
+              {children}
+            </div>
+            {footer && (
+              <div
+                aria-hidden="true"
+                className="kw-sheet-fade pointer-events-none absolute inset-x-0 bottom-0 h-6"
+              />
+            )}
           </div>
 
           {footer && (

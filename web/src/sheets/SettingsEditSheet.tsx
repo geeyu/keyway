@@ -104,13 +104,13 @@ export function SettingsEditSheet({
     >
       <div className="space-y-4">
         {err && (
-          <div className="rounded-[var(--radius-md)] border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[var(--font-size-meta)] text-red-600 dark:text-red-400">
+          <div className="rounded-[var(--radius-md)] border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 kw-text-meta text-red-600 dark:text-red-400">
             {err}
           </div>
         )}
 
         <div className="space-y-1.5">
-          <label htmlFor="kw-set-title" className="text-[var(--font-size-meta)] font-semibold text-[var(--kw-text)]">网关名称</label>
+          <label htmlFor="kw-set-title" className="kw-text-meta font-semibold text-[var(--kw-text)]">网关名称</label>
           <input
             id="kw-set-title"
             type="text"
@@ -122,7 +122,7 @@ export function SettingsEditSheet({
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor="kw-set-origin" className="text-[var(--font-size-meta)] font-semibold text-[var(--kw-text)]">公网域名</label>
+          <label htmlFor="kw-set-origin" className="kw-text-meta font-semibold text-[var(--kw-text)]">公网域名</label>
           <input
             id="kw-set-origin"
             type="url"
@@ -135,7 +135,7 @@ export function SettingsEditSheet({
         </div>
 
         <div className="space-y-2">
-          <div className="text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]">登录免密保持时长</div>
+          <div className="kw-text-meta font-medium text-[var(--t-text-primary)]">登录免密保持时长</div>
           <div className="grid grid-cols-4 gap-0.5 rounded-[var(--radius-sm)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-subtle)] p-0.5">
             {TTL_PRESETS.map((p) => {
               const active = sessionTTL === p.val;
@@ -162,7 +162,7 @@ export function SettingsEditSheet({
           <button
             type="button"
             onClick={() => setAdvOpen((v) => !v)}
-            className="flex h-11 w-full items-center justify-between px-4 text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]"
+            className="flex h-11 w-full items-center justify-between px-4 kw-text-meta font-medium text-[var(--kw-text-2)]"
           >
             <span>高级网络策略与 SSO 透传</span>
             <ChevronDown className={`h-4 w-4 transition-transform ${advOpen ? 'rotate-180' : ''}`} />
@@ -178,7 +178,7 @@ export function SettingsEditSheet({
               >
                 <div className="space-y-3.5 p-4">
                   <div className="space-y-1">
-                    <label htmlFor="kw-set-cidr" className="text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">可信反代网段 (CIDR)</label>
+                    <label htmlFor="kw-set-cidr" className="kw-text-meta font-medium text-[var(--kw-text-2)]">可信反代网段 (CIDR)</label>
                     <input
                       id="kw-set-cidr"
                       type="text"
@@ -189,7 +189,7 @@ export function SettingsEditSheet({
                     />
                   </div>
                   <div className="space-y-1">
-                    <span className="block text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">默认根路径兜底服务</span>
+                    <span className="block kw-text-meta font-medium text-[var(--kw-text-2)]">默认根路径兜底服务</span>
                     <SelectMenu
                       ariaLabel="默认根路径兜底服务"
                       size="md"
@@ -203,7 +203,7 @@ export function SettingsEditSheet({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="kw-set-sso-hdr" className="text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">SSO 用户名请求头</label>
+                    <label htmlFor="kw-set-sso-hdr" className="kw-text-meta font-medium text-[var(--kw-text-2)]">SSO 用户名请求头</label>
                     <input
                       id="kw-set-sso-hdr"
                       type="text"
@@ -214,7 +214,7 @@ export function SettingsEditSheet({
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="kw-set-sso-sec" className="text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">SSO HMAC 签名密钥</label>
+                    <label htmlFor="kw-set-sso-sec" className="kw-text-meta font-medium text-[var(--kw-text-2)]">SSO HMAC 签名密钥</label>
                     <input
                       id="kw-set-sso-sec"
                       type="password"

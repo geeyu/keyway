@@ -120,7 +120,7 @@ export function SelectMenu<T extends string = string>({
   const heightCls =
     size === 'md'
       ? 'h-11 md:h-9 px-3.5 text-sm rounded-[var(--radius-sm)]'
-      : 'h-11 md:h-9 px-3.5 text-[var(--font-size-meta)] rounded-full';
+      : 'h-11 md:h-9 px-3.5 kw-text-meta rounded-full';
 
   return (
     <div className={`relative ${fullWidth ? 'w-full' : 'inline-block'} ${className}`}>
@@ -180,7 +180,7 @@ export function SelectMenu<T extends string = string>({
                     onChange(opt.value);
                     setOpen(false);
                   }}
-                  className={`flex min-h-9 w-full cursor-pointer items-center justify-between gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-[var(--font-size-meta)] transition-colors ${
+                  className={`flex min-h-9 w-full cursor-pointer items-center justify-between gap-2.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left kw-text-meta transition-colors ${
                     active
                       ? 'bg-[var(--color-bg-subtle)] font-semibold text-[var(--color-text-primary)]'
                       : 'font-normal text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-canvas)] hover:text-[var(--color-text-primary)]'

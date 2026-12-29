@@ -105,7 +105,7 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
       <div className="space-y-4">
         {created && (
           <div className="space-y-2.5 rounded-[var(--radius-md)] border border-[var(--t-border-control)] bg-[var(--t-bg-subtle)] p-3.5">
-            <div className="text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]">
+            <div className="kw-text-meta font-medium text-[var(--t-text-primary)]">
               令牌「{created.token.name}」已创建（仅展示本次明文）
             </div>
             <div className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-surface)] p-2.5">
@@ -136,7 +136,7 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
         {creatingMode ? (
           <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-surface)] p-4">
             <div className="space-y-1.5">
-              <label htmlFor="kw-tok-name" className="text-[var(--font-size-meta)] font-medium text-[var(--kw-text)]">令牌名称 *</label>
+              <label htmlFor="kw-tok-name" className="kw-text-meta font-medium text-[var(--kw-text)]">令牌名称 *</label>
               <input
                 id="kw-tok-name"
                 type="text"
@@ -147,7 +147,7 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
               />
             </div>
             <div className="space-y-1.5">
-              <span className="block text-[var(--font-size-meta)] font-medium text-[var(--kw-text)]">作用范围</span>
+              <span className="block kw-text-meta font-medium text-[var(--kw-text)]">作用范围</span>
               <SelectMenu
                 ariaLabel="令牌作用范围"
                 size="md"
@@ -161,7 +161,7 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
               />
             </div>
             <div className="space-y-1.5">
-              <label htmlFor="kw-tok-exp" className="text-[var(--font-size-meta)] font-medium text-[var(--kw-text)]">有效期（天）</label>
+              <label htmlFor="kw-tok-exp" className="kw-text-meta font-medium text-[var(--kw-text)]">有效期（天）</label>
               <div className="grid grid-cols-4 gap-1.5">
                 {EXPIRE_PRESETS.map((p) => (
                   <button
@@ -189,14 +189,14 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
               />
             </div>
             <div className="flex items-center justify-between pt-1">
-              <span className="text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]">允许 WebSocket 升级</span>
+              <span className="kw-text-meta font-medium text-[var(--t-text-primary)]">允许 WebSocket 升级</span>
               <Switch checked={allowWS} onChange={() => setAllowWS((v) => !v)} ariaLabel="允许 WebSocket 升级" />
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setCreatingMode(false)}
-                className="kw-btn-sec h-9 px-3.5 text-[var(--font-size-meta)]"
+                className="kw-btn-sec h-9 px-3.5 kw-text-meta"
               >
                 取消
               </button>
@@ -204,7 +204,7 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleCreate()}
-                className="kw-btn-primary h-9 px-4 text-[var(--font-size-meta)]"
+                className="kw-btn-primary h-9 px-4 kw-text-meta"
               >
                 {submitting ? '生成中…' : '生成令牌'}
               </button>
@@ -223,9 +223,9 @@ export function TokensSheet({ open, onOpenChange }: { open: boolean; onOpenChang
 
         <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-surface)]">
           {loading ? (
-            <div className="p-5 text-center text-[var(--font-size-meta)] text-[var(--t-text-muted)]">正在加载…</div>
+            <div className="p-5 text-center kw-text-meta text-[var(--t-text-muted)]">正在加载…</div>
           ) : items.length === 0 ? (
-            <div className="p-5 text-center text-[var(--font-size-meta)] text-[var(--t-text-muted)]">尚未创建访问令牌</div>
+            <div className="p-5 text-center kw-text-meta text-[var(--t-text-muted)]">尚未创建访问令牌</div>
           ) : (
             items.map((t) => {
               const scope = t.service_id ? svcNames.get(t.service_id) || t.service_id : '全部服务';

@@ -54,7 +54,7 @@ export function PasswordSheet({ open, onOpenChange }: { open: boolean; onOpenCha
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="kw-btn-sec h-9 px-3.5 text-[var(--font-size-meta)]"
+            className="kw-btn-sec h-9 px-3.5 kw-text-meta"
           >
             取消
           </button>
@@ -62,7 +62,7 @@ export function PasswordSheet({ open, onOpenChange }: { open: boolean; onOpenCha
             type="button"
             disabled={saving}
             onClick={() => void handleSubmit()}
-            className="kw-btn-primary h-9 px-4 text-[var(--font-size-meta)]"
+            className="kw-btn-primary h-9 px-4 kw-text-meta"
           >
             {saving ? '保存中…' : '更新密码'}
           </button>
@@ -71,12 +71,12 @@ export function PasswordSheet({ open, onOpenChange }: { open: boolean; onOpenCha
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
         {err && (
-          <div className="rounded-[var(--radius-md)] border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[var(--font-size-meta)] text-red-600 dark:text-red-400">
+          <div className="rounded-[var(--radius-md)] border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 kw-text-meta text-red-600 dark:text-red-400">
             {err}
           </div>
         )}
         <div className="space-y-1.5">
-          <label htmlFor="kw-pw-cur" className="text-[var(--font-size-meta)] font-medium text-[var(--kw-text)]">当前密码</label>
+          <label htmlFor="kw-pw-cur" className="kw-text-meta font-medium text-[var(--kw-text)]">当前密码</label>
           <input
             id="kw-pw-cur"
             type="password"
@@ -87,7 +87,7 @@ export function PasswordSheet({ open, onOpenChange }: { open: boolean; onOpenCha
           />
         </div>
         <div className="space-y-1.5">
-          <label htmlFor="kw-pw-new" className="text-[var(--font-size-meta)] font-medium text-[var(--kw-text)]">新密码</label>
+          <label htmlFor="kw-pw-new" className="kw-text-meta font-medium text-[var(--kw-text)]">新密码</label>
           <input
             id="kw-pw-new"
             type="password"
@@ -99,7 +99,7 @@ export function PasswordSheet({ open, onOpenChange }: { open: boolean; onOpenCha
           />
         </div>
         <div className="space-y-1.5">
-          <label htmlFor="kw-pw-cfm" className="text-[var(--font-size-meta)] font-medium text-[var(--kw-text)]">确认新密码</label>
+          <label htmlFor="kw-pw-cfm" className="kw-text-meta font-medium text-[var(--kw-text)]">确认新密码</label>
           <input
             id="kw-pw-cfm"
             type="password"

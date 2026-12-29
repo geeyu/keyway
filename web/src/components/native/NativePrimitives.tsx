@@ -203,7 +203,7 @@ export function InsetGroup({
     <section className={`mb-5 ${className}`}>
       {(header || headerRight) && (
         <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
-          <div className="text-[var(--font-size-meta)] font-medium text-[var(--color-text-secondary)]">
+          <div className="kw-text-meta font-medium text-[var(--color-text-secondary)]">
             {header}
           </div>
           {headerRight && (

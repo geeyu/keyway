@@ -1,9 +1,4 @@
 {{define "body"}}
-<div class="auth-topbar">
-  <button type="button" class="icon-btn" id="theme-btn" aria-label="切换浅色或深色主题">
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-  </button>
-</div>
 <main class="auth-page">
   <div class="auth-card">
     <div class="brand-row">
@@ -12,41 +7,43 @@
       </span>
       <span class="brand-name">{{.SiteTitle}}</span>
     </div>
+    <div class="status-chip">受口令保护的分享</div>
     <h1 class="auth-title">{{if .Data.ShareName}}{{.Data.ShareName}}{{else}}需要访问口令{{end}}</h1>
-    <p class="auth-lead">此分享链接已开启口令保护，请输入分享者提供的访问口令后继续查看。</p>
-    <div class="alert alert-danger" id="unlock-alert" role="alert" style="margin-bottom:16px;{{if not .Data.Error}}display:none{{end}}">{{.Data.Error}}</div>
-    <form method="POST" action="/_/auth/share-unlock" class="auth-form">
+    <p class="auth-lead" id="unlock-desc">请输入分享者提供的访问口令，验证通过后将直接载入分享内容。</p>
+    {{if .Data.Error}}
+    <div class="alert alert-danger alert-inline" id="unlock-alert" role="alert">{{.Data.Error}}</div>
+    {{end}}
+    <form method="POST" action="/_/auth/share-unlock" class="auth-form" id="unlock-form">
       <input type="hidden" name="key" value="{{.Data.ShareKey}}">
       <input type="hidden" name="next" value="{{.Data.Next}}">
       <div class="field">
         <label for="passcode">访问口令</label>
         <div class="pw-wrap">
-          <input type="password" id="passcode" name="passcode" required autofocus autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="输入访问口令" style="font-size:16px">
+          <input type="password" id="passcode" name="passcode" required autofocus autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="unlock-desc" placeholder="输入访问口令">
           <button type="button" class="icon-btn pw-toggle" id="pw-toggle" aria-label="显示口令">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
         </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-lg btn-block">验证并查看</button>
+      <button type="submit" class="btn btn-primary btn-lg btn-block" id="unlock-submit">验证并查看</button>
     </form>
+    <p class="auth-hint">验证状态仅限当前分享路径有效，刷新页面无需重复输入。</p>
   </div>
 </main>
 <script>
 (function(){
-  var tb = document.getElementById('theme-btn');
-  if (tb) tb.addEventListener('click', function(){
-    document.documentElement.classList.add('theme-switching');
-    var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('kw_theme', next);
-    requestAnimationFrame(function(){ document.documentElement.classList.remove('theme-switching'); });
-  });
   var pt = document.getElementById('pw-toggle');
   var pw = document.getElementById('passcode');
   if (pt && pw) pt.addEventListener('click', function(){
     var show = pw.type === 'password';
     pw.type = show ? 'text' : 'password';
     pt.setAttribute('aria-label', show ? '隐藏口令' : '显示口令');
+  });
+  var form = document.getElementById('unlock-form');
+  var btn = document.getElementById('unlock-submit');
+  if (form && btn) form.addEventListener('submit', function(){
+    btn.disabled = true;
+    btn.textContent = '正在验证…';
   });
 })();
 </script>

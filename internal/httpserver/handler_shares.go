@@ -158,6 +158,22 @@ func (s *Server) handleAPIShares(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) handleAPISharesClean(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
+	n, err := s.store.PruneShareLinks()
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	if n > 0 {
+		s.audit(domain.ActionSharePruned, "", domain.ResultOK, r, fmt.Sprintf("pruned=%d", n))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pruned": n})
+}
+
 func (s *Server) handleAPIShareByID(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, domain.SystemPrefix+"/api/shares/")
 	if id == "" || strings.Contains(id, "/") {

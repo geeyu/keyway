@@ -638,7 +638,7 @@ export function Pm2NativeView({
                       triggerHaptic('selection');
                       setLogLive((v) => !v);
                     }}
-                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-3 text-[var(--font-size-meta)] font-medium transition-colors ${
+                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-3 kw-text-meta font-medium transition-colors ${
                       logLive
                         ? 'border border-emerald-600/20 bg-emerald-500/[0.10] text-[var(--t-ok)]'
                         : 'kw-btn-sec text-[var(--t-text-secondary)]'
@@ -650,7 +650,7 @@ export function Pm2NativeView({
                   <button
                     type="button"
                     onClick={() => void copyText(logPlain, '日志已复制')}
-                    className="kw-btn-sec h-9 px-3 text-[var(--font-size-meta)]"
+                    className="kw-btn-sec h-9 px-3 kw-text-meta"
                     aria-label="复制日志"
                   >
                     <Copy className="h-3.5 w-3.5" />
@@ -659,7 +659,7 @@ export function Pm2NativeView({
                   <button
                     type="button"
                     onClick={() => void handleFlushLogs()}
-                    className="kw-btn-danger h-9 px-3 text-[var(--font-size-meta)]"
+                    className="kw-btn-danger h-9 px-3 kw-text-meta"
                     aria-label="清空日志"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -676,7 +676,7 @@ export function Pm2NativeView({
             <div className="flex min-h-0 flex-1 flex-col px-4 pb-[var(--kw-safe-dock-pb)]">
               <div
                 ref={logBodyRef}
-                className="selectable kw-native-scroll mx-auto min-h-0 w-full max-w-[var(--size-container-max)] flex-1 overflow-y-auto rounded-[var(--radius-md)] border border-slate-900/20 bg-[var(--color-bg-terminal)] px-4 py-3.5 font-mono text-[var(--font-size-meta)] leading-relaxed text-[var(--color-text-terminal)] shadow-[var(--shadow-popover)] break-words whitespace-pre-wrap"
+                className="selectable kw-native-scroll mx-auto min-h-0 w-full max-w-[var(--size-container-max)] flex-1 overflow-y-auto rounded-[var(--radius-md)] border border-slate-900/20 bg-[var(--color-bg-terminal)] px-4 py-3.5 font-mono kw-text-meta leading-relaxed text-[var(--color-text-terminal)] shadow-[var(--shadow-popover)] break-words whitespace-pre-wrap"
               >
                 {logLoading ? (
                   <span className="text-slate-400">正在加载日志…</span>

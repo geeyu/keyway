@@ -6,6 +6,7 @@ import type {
   MoodKey,
   Service,
   Settings,
+  ShareCreatorPreset,
   SharePageContext,
   StatsSnapshot,
   TabKey,
@@ -37,6 +38,12 @@ interface KeywayContextValue {
   setMood: (m: MoodKey) => void;
 
   services: Service[];
+  activeSharesCount: number;
+  setActiveSharesCount: (n: number) => void;
+  sharesRevision: number;
+  bumpSharesRevision: () => void;
+  sharesServiceFilter: string;
+  setSharesServiceFilter: (serviceId: string) => void;
   health: Record<string, HealthState>;
   stats: StatsSnapshot;
   settings: Settings;
@@ -65,11 +72,12 @@ interface KeywayContextValue {
   setDetailSvc: (svc: Service | null) => void;
   shareSvc: Service | null;
   shareContext: SharePageContext | null;
+  shareCreatorState: { open: boolean; preset: ShareCreatorPreset | null };
   setShareSvc: (svc: Service | null) => void;
   openShare: (svc: Service, ctx?: SharePageContext | null) => void;
-  sharesManagerState: { open: boolean; serviceId?: string };
+  openNewShare: (preset?: ShareCreatorPreset | null) => void;
+  closeShareCreator: () => void;
   openSharesManager: (serviceId?: string) => void;
-  closeSharesManager: () => void;
   workspacePages: Record<string, SharePageContext>;
   setWorkspacePage: (svcId: string, page: SharePageContext | null) => void;
   installOpen: boolean;
@@ -84,6 +92,7 @@ const KeywayContext = createContext<KeywayContextValue | null>(null);
 
 function resolveInitialTab(): TabKey {
   const h = window.location.hash.replace('#', '');
+  if (h === 'shares' || h === 'share') return 'shares';
   if (h === 'logs' || h === 'audit') return 'logs';
   if (h === 'pulse' || h === 'overview') return 'pulse';
   if (h === 'me' || h === 'security' || h === 'settings') return 'me';
@@ -120,6 +129,11 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
   const [mood, setMoodRaw] = useState<MoodKey>(readMood);
 
   const [services, setServices] = useState<Service[]>(() => (Array.isArray(boot.services) ? boot.services : []));
+  const [activeSharesCount, setActiveSharesCount] = useState<number>(() =>
+    typeof boot.active_shares === 'number' ? boot.active_shares : 0
+  );
+  const [sharesRevision, setSharesRevision] = useState(0);
+  const [sharesServiceFilter, setSharesServiceFilter] = useState('');
   const [activeServiceId, setActiveServiceId] = useState<string | null>(() => {
     const initialList = Array.isArray(boot.services) ? boot.services : [];
     return findServiceBySlug(initialList, resolveInitialAppSlug())?.id || null;
@@ -144,11 +158,10 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
   });
   const [actionSvc, setActionSvc] = useState<Service | null>(null);
   const [detailSvc, setDetailSvc] = useState<Service | null>(null);
-  const [shareSvc, setShareSvcRaw] = useState<Service | null>(null);
-  const [shareContext, setShareContext] = useState<SharePageContext | null>(null);
-  const [sharesManagerState, setSharesManagerState] = useState<{ open: boolean; serviceId?: string }>({
-    open: false
-  });
+  const [shareCreatorState, setShareCreatorState] = useState<{
+    open: boolean;
+    preset: ShareCreatorPreset | null;
+  }>({ open: false, preset: null });
   const [workspacePages, setWorkspacePages] = useState<Record<string, SharePageContext>>({});
   const [installOpen, setInstallOpen] = useState(false);
   const [confirmState, setConfirmState] = useState<
@@ -250,6 +263,7 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
     setActiveServiceId(null);
     setWorkspaceFocused(false);
     setSearchQuery('');
+    if (t !== 'shares') setSharesServiceFilter('');
     setTabRaw(t);
     const nextHash = '#' + t;
     if (window.location.hash !== nextHash && history.replaceState) {
@@ -423,22 +437,53 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const openShare = useCallback((svc: Service, ctx?: SharePageContext | null) => {
-    setShareContext(ctx && ctx.targetPath ? ctx : null);
-    setShareSvcRaw(svc);
+    setShareCreatorState({
+      open: true,
+      preset: {
+        targetType: 'service',
+        service: svc,
+        context: ctx && ctx.targetPath ? ctx : null
+      }
+    });
   }, []);
 
   const setShareSvc = useCallback((svc: Service | null) => {
-    setShareContext(null);
-    setShareSvcRaw(svc);
+    if (!svc) {
+      setShareCreatorState((prev) => ({ ...prev, open: false }));
+      return;
+    }
+    setShareCreatorState({
+      open: true,
+      preset: {
+        targetType: 'service',
+        service: svc,
+        context: null
+      }
+    });
+  }, []);
+
+  const openNewShare = useCallback((preset?: ShareCreatorPreset | null) => {
+    setShareCreatorState({
+      open: true,
+      preset: preset ?? null
+    });
+  }, []);
+
+  const closeShareCreator = useCallback(() => {
+    setShareCreatorState((prev) => ({ ...prev, open: false }));
+  }, []);
+
+  const bumpSharesRevision = useCallback(() => {
+    setSharesRevision((v) => v + 1);
   }, []);
 
   const openSharesManager = useCallback((serviceId?: string) => {
-    setSharesManagerState({ open: true, serviceId });
-  }, []);
+    setSharesServiceFilter(serviceId || '');
+    setTab('shares');
+  }, [setTab]);
 
-  const closeSharesManager = useCallback(() => {
-    setSharesManagerState((prev) => ({ ...prev, open: false }));
-  }, []);
+  const shareSvc = shareCreatorState.open ? shareCreatorState.preset?.service ?? null : null;
+  const shareContext = shareCreatorState.open ? shareCreatorState.preset?.context ?? null : null;
 
   const setWorkspacePage = useCallback((svcId: string, page: SharePageContext | null) => {
     setWorkspacePages((prev) => {
@@ -500,6 +545,12 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
       mood,
       setMood,
       services,
+      activeSharesCount,
+      setActiveSharesCount,
+      sharesRevision,
+      bumpSharesRevision,
+      sharesServiceFilter,
+      setSharesServiceFilter,
       health,
       stats,
       settings,
@@ -525,11 +576,12 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
       setDetailSvc,
       shareSvc,
       shareContext,
+      shareCreatorState,
       setShareSvc,
       openShare,
-      sharesManagerState,
+      openNewShare,
+      closeShareCreator,
       openSharesManager,
-      closeSharesManager,
       workspacePages,
       setWorkspacePage,
       installOpen,
@@ -541,11 +593,12 @@ export function KeywayProvider({ children }: { children: React.ReactNode }) {
     [
       tab, setTab, searchQuery, activeServiceId, openServiceIds, workspaceFocused, openApp, closeApp,
       themePref, setThemePref, isDark, mood, setMood,
-      services, health, stats, settings, sseConnected, pushSubscribed,
+      services, activeSharesCount, sharesRevision, bumpSharesRevision, sharesServiceFilter,
+      health, stats, settings, sseConnected, pushSubscribed,
       reloadServices, refreshStats, probeHealth, probing, updateSettingsLocal,
       clearFaviconFail, isFaviconFailed, markFaviconFailed,
       cmdOpen, editorState, openEditor, closeEditor, actionSvc, detailSvc,
-      shareSvc, shareContext, setShareSvc, openShare, sharesManagerState, openSharesManager, closeSharesManager, workspacePages, setWorkspacePage,
+      shareSvc, shareContext, shareCreatorState, setShareSvc, openShare, openNewShare, closeShareCreator, openSharesManager, workspacePages, setWorkspacePage,
       installOpen, confirm, confirmState, closeConfirm
     ]
   );

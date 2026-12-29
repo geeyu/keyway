@@ -1,17 +1,17 @@
 {{define "body"}}
 <main class="auth-page">
-  <div class="auth-card" style="text-align:center">
-    <div class="brand-row" style="justify-content:center">
+  <div class="auth-card auth-card-centered">
+    <div class="brand-row">
       <span class="brand-mark" aria-hidden="true">
         <img class="brand-mark-img" src="{{.AssetBase}}/img/brand-128.webp" alt="" width="32" height="32" decoding="async">
       </span>
       <span class="brand-name">{{.SiteTitle}}</span>
     </div>
-    <div style="margin:0 auto 14px;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:9999px;border:1px solid #eaeaea;background:#fafafa;font-family:var(--mono);font-size:12px;color:#b42318">403 · Access Restricted</div>
+    <div class="status-chip status-chip-danger">403 · 访问受限</div>
     <h1 class="auth-title">无权访问当前分享路径</h1>
     <p class="auth-lead">{{if .Data.Reason}}{{.Data.Reason}}{{else}}当前分享链接未授权访问此路径或仅限内网环境访问。如果您是网关主人，可登录控制台查看。{{end}}</p>
     {{if .Data.RequestPath}}
-    <p style="margin:0 0 18px;font-family:var(--mono);font-size:12px;color:#666666;word-break:break-all">{{.Data.RequestPath}}</p>
+    <p class="path-mono-box">{{.Data.RequestPath}}</p>
     {{end}}
     <a href="{{.Data.LoginURL}}" class="btn btn-primary btn-lg btn-block">主人登录访问</a>
   </div>

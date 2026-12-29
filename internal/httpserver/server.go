@@ -309,6 +309,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(domain.SystemPrefix+"/api/tokens", s.requireAPI(s.handleAPITokens))
 	mux.HandleFunc(domain.SystemPrefix+"/api/tokens/", s.requireAPI(s.handleAPITokenByID))
 	mux.HandleFunc(domain.SystemPrefix+"/api/shares", s.requireAPI(s.handleAPIShares))
+	mux.HandleFunc(domain.SystemPrefix+"/api/shares/clean", s.requireAPI(s.handleAPISharesClean))
 	mux.HandleFunc(domain.SystemPrefix+"/api/shares/", s.requireAPI(s.handleAPIShareByID))
 	mux.HandleFunc(domain.SystemPrefix+"/api/sessions", s.requireAPI(s.handleAPISessions))
 	mux.HandleFunc(domain.SystemPrefix+"/api/sessions/", s.requireAPI(s.handleAPISessionByID))

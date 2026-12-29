@@ -105,7 +105,7 @@
   --kw-safe-main-pb: calc(var(--size-tabbar) + var(--space-8) + env(safe-area-inset-bottom, 0px));
   --kw-safe-dock-pb: calc(var(--space-12) + var(--space-8) + env(safe-area-inset-bottom, 0px));
   --kw-safe-top-bar: calc(env(safe-area-inset-top, 0px) + var(--space-1-5));
-  --kw-toast-top: calc(env(safe-area-inset-top, 0px) + var(--size-topbar) + var(--space-1));
+  --kw-toast-top: calc(env(safe-area-inset-top, 0px) + var(--space-3));
   --kw-ring-focus: color-mix(in srgb, var(--color-accent-primary) 16%, transparent);
   --kw-scrim: color-mix(in srgb, var(--color-text-primary) 42%, transparent);
   --kw-scrim-light: color-mix(in srgb, var(--color-text-primary) 12%, transparent);

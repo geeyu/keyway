@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
+  Folder,
   Globe,
+  Link2,
   Loader2,
   Lock,
   Pencil,
@@ -56,9 +58,11 @@ export function ServiceEditorSheet() {
   const editing = Boolean(editorState.service);
   const src = editorState.service || editorState.preset || {};
 
-  // Core 3 fields (all that 95% of users ever touch!)
+  // Core fields (supports both HTTP/HTTPS Reverse Proxy and native scheme=static Local Hosting)
   const [name, setName] = useState('');
+  const [targetKind, setTargetKind] = useState<'proxy' | 'static'>('proxy');
   const [targetInput, setTargetInput] = useState('');
+  const [staticPath, setStaticPath] = useState('');
   const [accessMode, setAccessMode] = useState<AccessMode>('private');
   const [iconVal, setIconVal] = useState('');
 
@@ -92,23 +96,29 @@ export function ServiceEditorSheet() {
 
   const parsed = useMemo(() => parseServiceTarget(targetInput), [targetInput]);
   const effectiveBackendPath = backendPath.trim() || parsed.backendPath;
+  const isStaticMode = targetKind === 'static';
+  const staticPathValid = staticPath.trim().startsWith('/') && staticPath.trim().length > 1;
+  const targetValid = isStaticMode ? staticPathValid : parsed.valid;
 
   // Reset form when opening
   useEffect(() => {
     if (!editorState.open) return;
+    const initialStatic = src.scheme === 'static';
+    setTargetKind(initialStatic ? 'static' : 'proxy');
     setName(src.name || '');
     setTargetInput(
-      src.port
+      !initialStatic && src.port
         ? formatServiceTarget(src.scheme, src.host || '127.0.0.1', src.port, src.backend_path)
         : ''
     );
+    setStaticPath(initialStatic ? src.backend_path || '' : '');
     setAccessMode(serviceAccessMode(src));
     const rawIcon = (src.icon || '').trim();
     setIconVal(rawIcon === 'preset:video' ? 'preset:media' : rawIcon);
     setCategory(src.category || '');
     setDescription(src.description || '');
     setPathSlug((src.path || '').replace(/^\/+|\/+$/g, ''));
-    setBackendPath(src.backend_path || '');
+    setBackendPath(initialStatic ? '' : src.backend_path || '');
     setHealthPath(src.health_path || '');
     setRootPaths((src.root_paths || []).join(', '));
     setBwMB(src.bw_limit && src.bw_limit > 0 ? String(Number((src.bw_limit / 1048576).toFixed(2))) : '');
@@ -175,7 +185,7 @@ export function ServiceEditorSheet() {
 
   useEffect(() => {
     if (!editorState.open) return;
-    if (!parsed.valid) {
+    if (isStaticMode || !parsed.valid) {
       probeSeqRef.current++;
       setProbeState({ status: 'idle' });
       return;
@@ -193,6 +203,7 @@ export function ServiceEditorSheet() {
     return () => clearTimeout(timer);
   }, [
     editorState.open,
+    isStaticMode,
     parsed.valid,
     parsed.scheme,
     parsed.host,
@@ -252,24 +263,28 @@ export function ServiceEditorSheet() {
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     setErrMsg('');
-    if (!parsed.valid) {
-      setErrMsg('请输入有效端口或地址，例如 8080 或 100.64.0.12:3000');
+    if (!targetValid) {
+      setErrMsg(
+        isStaticMode
+          ? '请输入有效的服务器绝对路径，例如 /var/www/site 或 /home/user/report.html'
+          : '请输入有效端口或地址，例如 8080 或 100.64.0.12:3000'
+      );
       return;
     }
-    const finalName = name.trim() || `服务 ${parsed.port}`;
+    const finalName = name.trim() || (isStaticMode ? '静态站点' : `服务 ${parsed.port}`);
 
     const payload: Record<string, unknown> = {
       name: finalName,
       description: description.trim(),
       category: category.trim(),
-      scheme: parsed.scheme,
-      host: parsed.host,
-      port: parsed.port,
-      backend_path: effectiveBackendPath,
-      health_path: healthPath.trim(),
-      websocket,
-      preserve_host: preserveHost,
-      insecure_skip_verify: insecureSkipVerify,
+      scheme: isStaticMode ? 'static' : parsed.scheme,
+      host: isStaticMode ? '' : parsed.host,
+      port: isStaticMode ? 0 : parsed.port,
+      backend_path: isStaticMode ? staticPath.trim() : effectiveBackendPath,
+      health_path: isStaticMode ? '' : healthPath.trim(),
+      websocket: isStaticMode ? false : websocket,
+      preserve_host: isStaticMode ? false : preserveHost,
+      insecure_skip_verify: isStaticMode ? false : insecureSkipVerify,
       access_mode: accessMode,
       no_auth: accessMode === 'public',
       root_paths: rootPaths
@@ -335,9 +350,11 @@ export function ServiceEditorSheet() {
       maxWidthClass="max-w-[var(--kw-modal-w-md)]"
       footer={
         <div className="space-y-2">
-          {!parsed.valid && !editing && (
+          {!targetValid && !editing && (
             <p className="text-center text-xs text-[var(--color-text-secondary)]">
-              请填写有效端口或内网服务地址后即可上线
+              {isStaticMode
+                ? '请填写服务器本地目录或文件绝对路径后即可上线'
+                : '请填写有效端口或内网服务地址后即可上线'}
             </p>
           )}
           <div className="flex items-center gap-2">
@@ -353,7 +370,7 @@ export function ServiceEditorSheet() {
             )}
             <button
               type="button"
-              disabled={saving || !parsed.valid}
+              disabled={saving || !targetValid}
               onClick={() => void handleSubmit()}
               className="kw-btn-primary h-11 flex-1 rounded-full text-sm"
             >
@@ -376,14 +393,14 @@ export function ServiceEditorSheet() {
         {errMsg && (
           <div
             role="alert"
-            className="rounded-[var(--radius-lg)] border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-[var(--font-size-meta)] text-red-600 dark:text-red-400"
+            className="rounded-[var(--radius-lg)] border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 kw-text-meta text-red-600 dark:text-red-400"
           >
             {errMsg}
           </div>
         )}
 
-        {/* 1. Zero-Typing Local Port Discovery Strip (Create Mode) */}
-        {!editing && (portsLoading || discoveredPorts.length > 0) && (
+        {/* 1. Zero-Typing Local Port Discovery Strip (Create + Proxy Mode) */}
+        {!editing && !isStaticMode && (portsLoading || discoveredPorts.length > 0) && (
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--kw-text-2)]">
               <Radar className={`h-3.5 w-3.5 text-blue-500 ${portsLoading ? 'animate-spin' : ''}`} />
@@ -438,16 +455,16 @@ export function ServiceEditorSheet() {
             </span>
           </button>
 
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 space-y-1.5">
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="应用名称（如 Open WebUI）"
+              placeholder="输入应用名称（如 Open WebUI）"
               aria-label="应用名称"
-              className="kw-cmd-input w-full bg-transparent text-base font-semibold tracking-tight text-[var(--t-text-primary)] placeholder:font-normal placeholder:text-[var(--t-text-muted)] focus:outline-none"
+              className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-canvas)] px-2.5 py-1.5 text-base font-semibold tracking-tight text-[var(--t-text-primary)] placeholder:font-normal placeholder:text-[var(--t-text-muted)] focus:border-[var(--color-accent-primary)] focus:bg-[var(--color-bg-surface)] focus:outline-none md:text-sm"
             />
-            <div className="mt-1 truncate font-mono text-xs text-[var(--t-text-muted)]">
+            <div className="truncate px-0.5 font-mono text-xs text-[var(--t-text-muted)]">
               {publicOrigin(settings).replace(/^https?:\/\//, '')}/p/{slugPreview(pathSlug, name)}/
             </div>
           </div>
@@ -536,77 +553,128 @@ export function ServiceEditorSheet() {
           )}
         </AnimatePresence>
 
-        {/* 3. Smart Single Address Input + Live Automatic Probe */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2 px-0.5">
-            <label htmlFor="kw-svc-target" className="text-[var(--font-size-meta)] font-semibold text-[var(--kw-text)]">
-              服务地址 <span className="text-[var(--color-accent-danger)]">*</span>
-            </label>
-            <span className="text-xs tabular">
-              {probeState.status === 'checking' && (
-                <span className="inline-flex items-center gap-1 text-[var(--kw-text-3)]">
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                  正在探测…
-                </span>
-              )}
-              {probeState.status === 'ok' && (
-                <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
-                  <Check className="h-3.5 w-3.5" />
-                  可达 · {probeState.ms < 1 ? '<1ms' : `${probeState.ms}ms`}
-                  {probeState.httpStatus > 0 ? ` (HTTP ${probeState.httpStatus})` : ''}
-                </span>
-              )}
-              {probeState.status === 'fail' && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    parsed.valid &&
-                    void runProbe(
-                      parsed.scheme,
-                      parsed.host,
-                      parsed.port,
-                      effectiveBackendPath,
-                      healthPath.trim(),
-                      insecureSkipVerify
-                    )
-                  }
-                  className="font-medium text-amber-600 hover:underline dark:text-amber-400"
-                >
-                  暂未响应（仍可先保存）· 重测
-                </button>
-              )}
-              {probeState.status === 'idle' && (
-                <span className="text-[var(--kw-text-3)]">输入端口或粘贴内网 URL</span>
-              )}
-            </span>
+        {/* 3. Target Mode + Smart Address / Local Static Input */}
+        <div className="space-y-2">
+          <div className="kw-segmented grid w-full grid-cols-2">
+            <button
+              type="button"
+              data-active={!isStaticMode ? 'true' : 'false'}
+              onClick={() => {
+                setTargetKind('proxy');
+                setErrMsg('');
+              }}
+              className="kw-seg-btn w-full text-xs"
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              <span>反向代理 (HTTP/HTTPS)</span>
+            </button>
+            <button
+              type="button"
+              data-active={isStaticMode ? 'true' : 'false'}
+              onClick={() => {
+                setTargetKind('static');
+                setErrMsg('');
+              }}
+              className="kw-seg-btn w-full text-xs"
+            >
+              <Folder className="h-3.5 w-3.5" />
+              <span>本地静态托管 (目录/文件)</span>
+            </button>
           </div>
 
-          <input
-            id="kw-svc-target"
-            type="text"
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            value={targetInput}
-            onChange={(e) => setTargetInput(e.target.value)}
-            placeholder="端口 8080，或 IP:端口 / URL"
-            className="kw-input font-mono"
-          />
+          {isStaticMode ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <label htmlFor="kw-svc-static" className="kw-text-meta font-semibold text-[var(--kw-text)]">
+                  本地路径 <span className="text-[var(--color-accent-danger)]">*</span>
+                </label>
+                <span className="text-xs text-[var(--kw-text-3)]">零额外进程，Go 原生只读托管</span>
+              </div>
+              <input
+                id="kw-svc-static"
+                type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={staticPath}
+                onChange={(e) => setStaticPath(e.target.value)}
+                placeholder="/var/www/docs 或 /home/user/reports/index.html"
+                className="kw-input font-mono"
+              />
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <label htmlFor="kw-svc-target" className="kw-text-meta font-semibold text-[var(--kw-text)]">
+                  服务地址 <span className="text-[var(--color-accent-danger)]">*</span>
+                </label>
+                <span className="text-xs tabular">
+                  {probeState.status === 'checking' && (
+                    <span className="inline-flex items-center gap-1 text-[var(--kw-text-3)]">
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      正在探测…
+                    </span>
+                  )}
+                  {probeState.status === 'ok' && (
+                    <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
+                      <Check className="h-3.5 w-3.5" />
+                      可达 · {probeState.ms < 1 ? '<1ms' : `${probeState.ms}ms`}
+                      {probeState.httpStatus > 0 ? ` (HTTP ${probeState.httpStatus})` : ''}
+                    </span>
+                  )}
+                  {probeState.status === 'fail' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        parsed.valid &&
+                        void runProbe(
+                          parsed.scheme,
+                          parsed.host,
+                          parsed.port,
+                          effectiveBackendPath,
+                          healthPath.trim(),
+                          insecureSkipVerify
+                        )
+                      }
+                      className="font-medium text-amber-600 hover:underline dark:text-amber-400"
+                    >
+                      暂未响应（仍可先保存）· 重测
+                    </button>
+                  )}
+                  {probeState.status === 'idle' && (
+                    <span className="text-[var(--kw-text-3)]">输入端口或粘贴内网 URL</span>
+                  )}
+                </span>
+              </div>
 
-          {parsed.valid && (
-            <div className="flex items-center justify-between px-1 font-mono text-xs text-[var(--t-text-muted)]">
-              <span className="truncate">
-                目标：{parsed.scheme}://{parsed.host}:{parsed.port}
-                {effectiveBackendPath}
-              </span>
+              <input
+                id="kw-svc-target"
+                type="text"
+                inputMode="url"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                value={targetInput}
+                onChange={(e) => setTargetInput(e.target.value)}
+                placeholder="端口 8080，或 IP:端口 / URL"
+                className="kw-input font-mono"
+              />
+
+              {parsed.valid && (
+                <div className="flex items-center justify-between px-1 font-mono text-xs text-[var(--t-text-muted)]">
+                  <span className="truncate">
+                    目标：{parsed.scheme}://{parsed.host}:{parsed.port}
+                    {effectiveBackendPath}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
 
         {/* 4. Compact 1-Row 4-Mode Access Segmented Selector */}
         <div className="space-y-2">
-          <div className="px-0.5 text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]">谁可以访问</div>
+          <div className="px-0.5 kw-text-meta font-medium text-[var(--t-text-primary)]">谁可以访问</div>
           <div className="grid grid-cols-4 gap-1 rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-subtle)] p-1">
             {ACCESS_MODES.map((m) => {
               const active = accessMode === m.key;
@@ -648,7 +716,7 @@ export function ServiceEditorSheet() {
           <button
             type="button"
             onClick={() => setMoreOpen((v) => !v)}
-            className="flex h-11 w-full items-center justify-between px-4 text-left text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]"
+            className="flex h-11 w-full items-center justify-between px-4 text-left kw-text-meta font-medium text-[var(--t-text-primary)]"
           >
             <span className="flex items-center gap-2">
               <span>自定义路径、分类与高级路由</span>
@@ -675,7 +743,7 @@ export function ServiceEditorSheet() {
                 <div className="space-y-4 p-4">
                   {/* Category with 1-tap existing chips */}
                   <div className="space-y-1.5">
-                    <label htmlFor="kw-svc-cat" className="block text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">分组分类</label>
+                    <label htmlFor="kw-svc-cat" className="block kw-text-meta font-medium text-[var(--kw-text-2)]">分组分类</label>
                     <input
                       id="kw-svc-cat"
                       type="text"
@@ -696,7 +764,7 @@ export function ServiceEditorSheet() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="kw-svc-desc" className="block text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">一句话简介</label>
+                    <label htmlFor="kw-svc-desc" className="block kw-text-meta font-medium text-[var(--kw-text-2)]">一句话简介</label>
                     <input
                       id="kw-svc-desc"
                       type="text"
@@ -708,9 +776,9 @@ export function ServiceEditorSheet() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="kw-svc-slug" className="block text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">自定义网关路径</label>
+                    <label htmlFor="kw-svc-slug" className="block kw-text-meta font-medium text-[var(--kw-text-2)]">自定义网关路径</label>
                     <div className="flex h-11 items-center overflow-hidden rounded-[var(--radius-md)] border border-[var(--kw-hairline)] bg-[var(--kw-input-bg)] focus-within:border-[var(--kw-accent)] focus-within:ring-2 focus-within:ring-[var(--kw-accent-soft)]">
-                      <span className="flex h-full items-center border-r border-[var(--kw-hairline)] bg-[var(--kw-well)] px-3 font-mono text-[var(--font-size-meta)] text-[var(--kw-text-2)]">
+                      <span className="flex h-full items-center border-r border-[var(--kw-hairline)] bg-[var(--kw-well)] px-3 font-mono kw-text-meta text-[var(--kw-text-2)]">
                         /p/
                       </span>
                       <input
@@ -721,37 +789,42 @@ export function ServiceEditorSheet() {
                         placeholder="留空按名称自动生成"
                         className="kw-cmd-input h-full min-w-0 flex-1 bg-transparent px-3 font-mono text-sm text-[var(--kw-text)] focus:outline-none"
                       />
-                      <span className="flex h-full items-center border-l border-[var(--kw-hairline)] bg-[var(--kw-well)] px-3 font-mono text-[var(--font-size-meta)] text-[var(--kw-text-2)]">
+                      <span className="flex h-full items-center border-l border-[var(--kw-hairline)] bg-[var(--kw-well)] px-3 font-mono kw-text-meta text-[var(--kw-text-2)]">
                         /
                       </span>
                     </div>
                   </div>
 
+                  {!isStaticMode && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <label htmlFor="kw-svc-bpath" className="block kw-text-meta font-medium text-[var(--kw-text-2)]">后端子路径</label>
+                        <input
+                          id="kw-svc-bpath"
+                          type="text"
+                          className="kw-input font-mono"
+                          value={backendPath}
+                          onChange={(e) => setBackendPath(e.target.value)}
+                          placeholder="/app 或 /index.html"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label htmlFor="kw-svc-hpath" className="block kw-text-meta font-medium text-[var(--kw-text-2)]">HTTP 探活路径</label>
+                        <input
+                          id="kw-svc-hpath"
+                          type="text"
+                          className="kw-input font-mono"
+                          value={healthPath}
+                          onChange={(e) => setHealthPath(e.target.value)}
+                          placeholder="留空执行 TCP 探活"
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label htmlFor="kw-svc-bpath" className="block text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">后端子路径</label>
-                      <input
-                        id="kw-svc-bpath"
-                        type="text"
-                        className="kw-input font-mono"
-                        value={backendPath}
-                        onChange={(e) => setBackendPath(e.target.value)}
-                        placeholder="/app 或 /index.html"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label htmlFor="kw-svc-hpath" className="block text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">HTTP 探活路径</label>
-                      <input
-                        id="kw-svc-hpath"
-                        type="text"
-                        className="kw-input font-mono"
-                        value={healthPath}
-                        onChange={(e) => setHealthPath(e.target.value)}
-                        placeholder="留空执行 TCP 探活"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label htmlFor="kw-svc-rpaths" className="block text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">根路径直通</label>
+                      <label htmlFor="kw-svc-rpaths" className="block kw-text-meta font-medium text-[var(--kw-text-2)]">根路径直通</label>
                       <input
                         id="kw-svc-rpaths"
                         type="text"
@@ -762,7 +835,7 @@ export function ServiceEditorSheet() {
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="kw-svc-bw" className="block text-[var(--font-size-meta)] font-medium text-[var(--kw-text-2)]">限速 (MB/s)</label>
+                      <label htmlFor="kw-svc-bw" className="block kw-text-meta font-medium text-[var(--kw-text-2)]">限速 (MB/s)</label>
                       <input
                         id="kw-svc-bw"
                         type="number"
@@ -776,26 +849,28 @@ export function ServiceEditorSheet() {
                     </div>
                   </div>
 
-                  <div className="space-y-2 pt-1">
-                    <SwitchRow
-                      title="允许 WebSocket"
-                      desc="终端、Jupyter、AI 对话流默认开启"
-                      checked={websocket}
-                      onChange={setWebsocket}
-                    />
-                    <SwitchRow
-                      title="保留原始 Host 头"
-                      desc="仅后端校验 Host 时开启"
-                      checked={preserveHost}
-                      onChange={setPreserveHost}
-                    />
-                    <SwitchRow
-                      title="跳过后端 HTTPS 证书校验"
-                      desc="适用于自签证书内网服务"
-                      checked={insecureSkipVerify}
-                      onChange={setInsecureSkipVerify}
-                    />
-                  </div>
+                  {!isStaticMode && (
+                    <div className="space-y-2 pt-1">
+                      <SwitchRow
+                        title="允许 WebSocket"
+                        desc="终端、Jupyter、AI 对话流默认开启"
+                        checked={websocket}
+                        onChange={setWebsocket}
+                      />
+                      <SwitchRow
+                        title="保留原始 Host 头"
+                        desc="仅后端校验 Host 时开启"
+                        checked={preserveHost}
+                        onChange={setPreserveHost}
+                      />
+                      <SwitchRow
+                        title="跳过后端 HTTPS 证书校验"
+                        desc="适用于自签证书内网服务"
+                        checked={insecureSkipVerify}
+                        onChange={setInsecureSkipVerify}
+                      />
+                    </div>
+                  )}
                 </div>
               </motion.div>
             )}
@@ -821,8 +896,8 @@ function Chip({
       onClick={onClick}
       className={`inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-[var(--radius-sm)] border px-3 text-xs font-medium transition-colors ${
         active
-          ? 'border-[#14171f] bg-[#14171f] text-white'
-          : 'border-[var(--t-border-control)] bg-white text-[var(--t-text-secondary)] hover:border-[var(--t-border-strong)] hover:text-[var(--t-text-primary)]'
+          ? 'border-[var(--color-accent-primary)] bg-[var(--color-accent-primary)] text-[var(--color-text-on-accent)]'
+          : 'border-[var(--t-border-control)] bg-[var(--color-bg-surface)] text-[var(--t-text-secondary)] hover:border-[var(--t-border-strong)] hover:text-[var(--t-text-primary)]'
       }`}
     >
       {children}
@@ -844,7 +919,7 @@ function SwitchRow({
   return (
     <div className="flex items-center justify-between gap-4 rounded-[var(--radius-md)] border border-[var(--t-border-subtle)] bg-[var(--t-bg-subtle)] px-3.5 py-2.5">
       <div className="min-w-0 flex-1">
-        <div className="text-[var(--font-size-meta)] font-medium text-[var(--t-text-primary)]">{title}</div>
+        <div className="kw-text-meta font-medium text-[var(--t-text-primary)]">{title}</div>
         <div className="mt-0.5 text-xs text-[var(--t-text-secondary)]">{desc}</div>
       </div>
       <Switch checked={checked} onChange={() => onChange(!checked)} ariaLabel={title} />

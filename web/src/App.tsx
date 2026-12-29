@@ -16,10 +16,10 @@ import { ServiceActionSheet } from './sheets/ServiceActionSheet';
 import { ServiceDetailSheet } from './sheets/ServiceDetailSheet';
 import { ServiceEditorSheet } from './sheets/ServiceEditorSheet';
 import { ShareSheet } from './sheets/ShareSheet';
-import { SharesManagerSheet } from './sheets/SharesManagerSheet';
 import { AppsView } from './views/AppsView';
 
 // Route-level lazy loading for secondary tabs (keeps initial bundle lean)
+const SharesView = lazy(() => import('./views/SharesView').then((m) => ({ default: m.SharesView })));
 const PulseView = lazy(() => import('./views/PulseView').then((m) => ({ default: m.PulseView })));
 const LogsView = lazy(() => import('./views/LogsView').then((m) => ({ default: m.LogsView })));
 const MeView = lazy(() => import('./views/MeView').then((m) => ({ default: m.MeView })));
@@ -98,6 +98,7 @@ function KeywayShell() {
               {tab !== 'apps' && (
                 <div className="px-4 pt-3 lg:px-0 lg:pt-0">
                   <Suspense fallback={<ViewSkeleton />}>
+                    {tab === 'shares' && <SharesView />}
                     {tab === 'pulse' && <PulseView />}
                     {tab === 'logs' && <LogsView />}
                     {tab === 'me' && <MeView onOpenPush={() => setPushOpen(true)} />}
@@ -118,7 +119,6 @@ function KeywayShell() {
         <ServiceDetailSheet />
         <ServiceEditorSheet />
         <ShareSheet />
-        <SharesManagerSheet />
         <PushSheet open={pushOpen} onOpenChange={setPushOpen} />
         <InstallPWASheet />
         <ConfirmSheet />
@@ -126,8 +126,8 @@ function KeywayShell() {
         <Toaster
           position="top-center"
           theme="light"
-          offset={{ top: 60 }}
-          mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 60px)', left: 16, right: 16 }}
+          offset={{ top: 16 }}
+          mobileOffset={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)', left: 16, right: 16 }}
           toastOptions={{
             className: 'kw-toast-card'
           }}

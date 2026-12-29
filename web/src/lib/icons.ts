@@ -273,14 +273,14 @@ export const ACCESS_MODES: AccessModeMeta[] = [
     label: '仅本人登录',
     shortLabel: '私密',
     badge: '仅本人',
-    desc: '公网与内网均需登录或令牌，可随时签发临时分享',
+    desc: '公网与内网均需登录或令牌，可随时签发对外分享',
     toneClass: 'border border-[var(--color-border-subtle)] bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]',
     activeSegmentClass: 'text-[var(--color-text-primary)]'
   },
   {
     key: 'lan',
     label: '内网免登',
-    shortLabel: '内网',
+    shortLabel: '内网免登',
     badge: '内网免登',
     desc: '局域网 / 节点小宝直连免登，公网访问仍需本人登录',
     toneClass: 'border border-blue-200 bg-[var(--color-accent-primary-soft)] text-[var(--color-accent-primary)]',
@@ -289,7 +289,7 @@ export const ACCESS_MODES: AccessModeMeta[] = [
   {
     key: 'lan_only',
     label: '仅限内网',
-    shortLabel: '仅内网',
+    shortLabel: '仅限内网',
     badge: '仅限内网',
     desc: '仅局域网 / 组网免登直通，禁止通过公网域名访问',
     toneClass: 'border border-emerald-200 bg-[var(--color-accent-ok-soft)] text-[var(--color-accent-ok)]',
