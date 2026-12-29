@@ -54,7 +54,7 @@ var (
 func runUpgradeCmd(args []string) error {
 	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
 	checkOnly := fs.Bool("check", false, "Check for updates without downloading or installing")
-	targetVersion := fs.String("version", "", "Install a specific release tag (e.g. v1.2.0; default latest)")
+	targetVersion := fs.String("version", "", "Install a specific release tag (e.g. v2.0.0; default latest)")
 	repo := fs.String("repo", defaultUpgradeRepo, "GitHub repository in owner/repo format")
 	dataDir := fs.String("data-dir", defaultDataDir(), "Data directory containing keyway.db for pre-upgrade backup")
 	noRestart := fs.Bool("no-restart", false, "Do not restart installed background daemon after replacing binary")

@@ -53,7 +53,7 @@ keyway daemon uninstall    # Stops & removes service unit (preserves SQLite data
 
 ## 3. Upgrades (Zero-Downtime Binary Swap)
 
-### Built-In Self-Upgrade (Recommended)
+### Built-In Self-Upgrade (Recommended for v2.0+)
 
 Checks GitHub Releases, creates a pre-upgrade SQLite backup, verifies `SHA256SUMS.txt`, atomically swaps the binary, and restarts the daemon with `/_/healthz` verification:
 
@@ -61,12 +61,26 @@ Checks GitHub Releases, creates a pre-upgrade SQLite backup, verifies `SHA256SUM
 # Check if a newer release is available without installing
 keyway upgrade --check
 
-# On the gateway server (or pin a version with --version v1.2.0)
+# On the gateway server (or pin a version with --version v2.0.0)
 keyway upgrade
 
 # Or trigger remotely from your laptop
 keyway remote upgrade
 ```
+
+### Upgrading from v1.2.x → v2.0.0 (Important Caveat)
+
+`v1.2.x`'s `keyway upgrade` checks the legacy `/healthz` endpoint after restarting the daemon, which causes an automatic rollback because `v2.0.0` moved health probes to `/_/healthz`. Cross from `v1.2.x` to `v2.0.0` cleanly using `--no-restart` followed by the new binary's `daemon restart`:
+
+```bash
+# On the gateway server
+keyway upgrade --no-restart && keyway daemon restart
+
+# Or remotely from a laptop
+keyway remote upgrade --no-restart && ssh <gateway-host> '~/.local/bin/keyway daemon restart'
+```
+
+On first start, `v2.0.0` automatically creates `<data-dir>/keyway.db.pre-v7.bak` (`0600`) and migrates SQLite Schema v5 → v7 without data loss. Afterward, update external `/healthz` probes → `/_/healthz`, webhook calls `POST /api/push/notify` → `POST /_/api/push/notify`, and pinned `/app/<slug>` mobile PWAs → `/_/app/<slug>`. See `CHANGELOG.md` for full route tables and rollback instructions.
 
 ### Re-Running the Installer Script
 
@@ -78,7 +92,7 @@ keyway daemon restart
 Pin a specific release if needed:
 
 ```bash
-KEYWAY_VERSION=v1.2.0 curl -fsSL https://raw.githubusercontent.com/geeyu/keyway/main/scripts/install.sh | bash
+KEYWAY_VERSION=v2.0.0 curl -fsSL https://raw.githubusercontent.com/geeyu/keyway/main/scripts/install.sh | bash
 ```
 
 ### Docker Compose Upgrade

@@ -50,7 +50,7 @@ jobs:
             mkdir -p "$OUT"
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
               go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/keyway" ./cmd/keyway
-            cp README.md README.zh-CN.md LICENSE "$OUT/"
+            cp README.md README.zh-CN.md CHANGELOG.md LICENSE "$OUT/"
             tar -czf "dist/${PKG}.tar.gz" -C dist "${PKG}"
             rm -rf "$OUT"
           done
@@ -60,7 +60,7 @@ jobs:
           mkdir -p "$WIN_OUT"
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
             go build -trimpath -ldflags "$LDFLAGS" -o "$WIN_OUT/keyway.exe" ./cmd/keyway
-          cp README.md README.zh-CN.md LICENSE "$WIN_OUT/"
+          cp README.md README.zh-CN.md CHANGELOG.md LICENSE "$WIN_OUT/"
           (cd dist && zip -rq "${WIN_PKG}.zip" "${WIN_PKG}")
           rm -rf "$WIN_OUT"
 

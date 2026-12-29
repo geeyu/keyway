@@ -215,6 +215,7 @@ Once installed, simply ask your AI agent: *"Deploy Keyway on this server, wire u
 
 ## Documentation & Architecture Index
 
+- **[CHANGELOG.md](CHANGELOG.md)** — Release history, v2.0.0 highlights, and complete **v1.2.x → v2.0.0 migration & rollback guide**
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — 3-tier routing flow, DDD bounded contexts, dependency DAG, SQLite v7 schema & concurrency model, and security boundaries
 - **[DESIGN.md](DESIGN.md)** — W3C DTCG design token system, typography, surface hierarchy, and accessibility baseline
 - **[AGENTS.md](AGENTS.md)** — Repository layout, coding conventions, hard invariants, and pre-commit checks
@@ -223,9 +224,14 @@ Once installed, simply ask your AI agent: *"Deploy Keyway on this server, wire u
 
 ## Upgrades & CI Guardrails
 
-- **Server**: `keyway upgrade` (or re-run `scripts/install.sh`) — pre-upgrade SQLite backup, SHA-256 check, atomic binary swap, and daemon restart.
-- **From Laptop**: `keyway remote upgrade`.
+- **Server (v2.0+)**: `keyway upgrade` (or re-run `scripts/install.sh`) — pre-upgrade SQLite backup, SHA-256 check, atomic binary swap, and daemon restart.
+- **From Laptop (v2.0+)**: `keyway remote upgrade`.
 - **Docker**: `git pull --ff-only && docker compose build --pull && docker compose up -d`.
+- **Upgrading from v1.2.x → v2.0.0**: Because `v2.0.0` moved health probes from `/healthz` to `/_/healthz`, running plain `keyway upgrade` on `v1.2.x` triggers an automatic rollback. Upgrade cleanly with:
+  ```bash
+  keyway upgrade --no-restart && keyway daemon restart
+  ```
+  *(SQLite automatically snapshots `keyway.db.pre-v7.bak` and migrates Schema v5 → v7 with zero data loss; existing `/p/<slug>/` services and `/s/<token>` share links stay valid. Update external `/healthz` probes → `/_/healthz`, `POST /api/push/notify` → `POST /_/api/push/notify`, and pinned `/app/<slug>` mobile PWAs → `/_/app/<slug>`. Full guide & rollback steps: [CHANGELOG.md](CHANGELOG.md#upgrading-from-v12x-to-v200).)*
 - **CI Guardrails**: Every push/PR runs `gofmt`, `go vet`, `go test -race`, cross-platform builds (`linux/amd64`, `darwin/arm64`, `windows/amd64`), `pnpm typecheck`, and `node scripts/check-redaction.mjs --files-only`.
 
 ## License

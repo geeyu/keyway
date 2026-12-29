@@ -215,18 +215,44 @@ mkdir -p ~/.agents/skills && cp -R keyway/skills/keyway ~/.agents/skills/keyway
 
 ## 架构与设计文档导航
 
+- **[CHANGELOG.md](CHANGELOG.md)** — 版本变更日志、`v2.0.0` 核心亮点及完整 **v1.2.x → v2.0.0 升级与回滚指南**
 - **[ARCHITECTURE.md](ARCHITECTURE.md)** — 三层路由数据流、DDD 限界上下文、单向依赖 DAG、SQLite v7 读写分离与全表索引清单、纵深安全模型
 - **[DESIGN.md](DESIGN.md)** — W3C DTCG 设计令牌体系、排版密度、视觉方向与无障碍底线
 - **[AGENTS.md](AGENTS.md)** — 仓库目录映射、工程硬不变量与提交前必跑门禁
 
 ---
 
-## 升级与 CI 守卫
+## 升级与从 v1.2.x 迁移到 v2.0.0
 
-- **服务端自升级**：`keyway upgrade`（或重跑 `scripts/install.sh`）——自动创建升级前 SQLite 备份、校验 `SHA256SUMS.txt`、原子替换二进制并重启守护进程。
-- **电脑端远程升级**：`keyway remote upgrade`。
+- **服务端自升级（v2.0+）**：`keyway upgrade`（或重跑 `scripts/install.sh`）——自动创建升级前 SQLite 备份、校验 `SHA256SUMS.txt`、原子替换二进制并重启守护进程。
+- **电脑端远程升级（v2.0+）**：`keyway remote upgrade`。
 - **Docker 升级**：`git pull --ff-only && docker compose build --pull && docker compose up -d`。
-- **CI 守卫**：每次提交与 PR 自动执行 `gofmt`、`go vet`、`go test -race`、三平台交叉编译验证（`linux/amd64`、`darwin/arm64`、`windows/amd64`）、`pnpm typecheck` 与 `node scripts/check-redaction.mjs --files-only`。
+
+### 从 v1.2.x 升级到 v2.0.0 迁移指南
+
+> **重要提示**：`v1.2.x` 的旧版 `keyway upgrade` 重启后会探测旧路径 `/healthz`，而 `v2.0.0` 已将健康探活迁至 **`/_/healthz`**，因此在 `v1.2.x` 上直接运行 `keyway upgrade` 会触发自动回滚。跨大版本升级请使用以下任一方式（升到 `v2.0.0` 之后，后续 `v2.x` 均可直接运行 `keyway upgrade`）：
+
+```bash
+# 方式一（推荐）：在网关服务器执行（自动备份 DB + 校验 SHA-256 + 用新版重启验证 /_/healthz）
+keyway upgrade --no-restart && keyway daemon restart
+
+# 方式二：重跑一键安装脚本后重启
+curl -fsSL https://raw.githubusercontent.com/geeyu/keyway/main/scripts/install.sh | bash && keyway daemon restart
+
+# 方式三：从笔记本通过 keyway remote 远程跨版本升级
+keyway remote upgrade --no-restart && ssh <gateway-host> '~/.local/bin/keyway daemon restart'
+keyway upgrade   # 同步升级笔记本本地客户端
+```
+
+- **数据库自动无损迁移（Schema v5 → v7）**：`v2.0.0` 首次启动前会自动通过 `VACUUM INTO` 生成 `<data-dir>/keyway.db.pre-v7.bak`（`0600`），并自动完成 `share_links` 四轴结构升级（v6）与审计日志固定宽度时间戳索引优化（v7）；账号、密码、TOTP、Passkey、服务列表、Access Token、配置与推送订阅 **100% 保留**，历史 `/s/<token>` 分享链接继续有效。
+- **路径变更对照与升级后检查清单**：
+  - 常驻服务 `/p/<slug>/` 与 `root_paths` **保持不变**；`GET /` 会自动 `302` 跳转至控制台 `/_/`。
+  - **需同步修改外部集成**：外部监控/反代探活 `/healthz` → **`/_/healthz`**；外部脚本推送接口 `POST /api/push/notify`（及所有管理 API `/api/*`）→ **`POST /_/api/push/notify`**（`/_/api/*`）；旧版固定到手机主屏幕的单服务 PWA `/app/<slug>` 请在控制台重新添加为 **`/_/app/<slug>`**。
+  - **完整迁移与安全回滚步骤**（恢复 `keyway.db.pre-v7.bak` 并重装 `KEYWAY_VERSION=v1.2.0`）见 [CHANGELOG.md](CHANGELOG.md#upgrading-from-v12x-to-v200)。
+
+### CI 守卫
+
+每次提交与 PR 自动执行 `gofmt`、`go vet`、`go test -race`、三平台交叉编译验证（`linux/amd64`、`darwin/arm64`、`windows/amd64`）、`pnpm typecheck` 与 `node scripts/check-redaction.mjs --files-only`。
 
 ## 开源协议
 
